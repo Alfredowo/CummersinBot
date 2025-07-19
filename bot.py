@@ -1,57 +1,77 @@
-from telegram import Update
-from telegram.ext import ApplicationBuilder, MessageHandler, filters, ContextTypes, CommandHandler
-from openai import OpenAI
 import os
+import logging
+from telegram import Update
+from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, ContextTypes, filters
+from openai import OpenAI
 
-# Variables de entorno
-TELEGRAM_TOKEN = os.getenv('TELEGRAM_TOKEN')
-OPENAI_API_KEY = os.getenv('OPENAI_API_KEY')
+# Configurar logging para debug
+logging.basicConfig(
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
+)
 
-# Cliente OpenAI actualizado
+# Cargar claves
+TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+
+# Validación temprana
+if not TELEGRAM_TOKEN:
+    raise ValueError("Falta TELEGRAM_TOKEN")
+if not OPENAI_API_KEY:
+    raise ValueError("Falta OPENAI_API_KEY")
+
+# Inicializar cliente de OpenAI
 client = OpenAI(api_key=OPENAI_API_KEY)
 
-# Diccionario para almacenar mensajes por chat
+# Almacenar mensajes en memoria
 chat_messages = {}
 
-# Almacena mensajes del grupo
-async def store_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def almacenar_mensaje(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.message and update.message.text:
+        chat_id = update.effective_chat.id
+        if chat_id not in chat_messages:
+            chat_messages[chat_id] = []
+        chat_messages[chat_id].append(update.message.text)
+        logging.info(f"Mensaje almacenado en {chat_id}: {update.message.text}")
+
+async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
-    text = update.message.text
+    mensajes = chat_messages.get(chat_id, [])
 
-    if chat_id not in chat_messages:
-        chat_messages[chat_id] = []
-
-    chat_messages[chat_id].append(text)
-
-# Comando /resumen para generar resumen con OpenAI
-async def summarize(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    chat_id = update.effective_chat.id
-    messages = chat_messages.get(chat_id, [])
-    
-    if not messages:
-        await update.message.reply_text("No hay mensajes que resumir.")
+    if not mensajes:
+        await update.effective_chat.send_message("No hay mensajes que resumir.")
         return
 
-    text = "\n".join(messages[-50:])
-    prompt = f"Resume esta conversación grupal:\n{text}"
-
     try:
-        response = client.chat.completions.create(
-            model="gpt-4",
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=200
+        prompt = (
+            "Resume los siguientes mensajes del grupo de Telegram de forma clara:\n\n"
+            + "\n".join(mensajes[-30:])  # Últimos 30 mensajes
         )
-        resumen = response.choices[0].message.content.strip()
-        await update.message.reply_text(resumen)
-    except Exception as e:
-        print("Error al generar resumen:", e)
-        await update.message.reply_text("Ocurrió un error al generar el resumen.")
 
-# Función principal del bot
+        response = client.chat.completions.create(
+            model="gpt-3.5-turbo",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.5,
+            max_tokens=300,
+        )
+
+        resumen = response.choices[0].message.content.strip()
+        await update.effective_chat.send_message(f"📝 Resumen:\n\n{resumen}")
+
+    except Exception as e:
+        logging.exception("Error al generar resumen")
+        await update.effective_chat.send_message("Ocurrió un error al generar el resumen.")
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.effective_chat.send_message("Hola! Soy tu bot de resúmenes 🤖. Usa /resumen para generar un resumen del chat.")
+
 def main():
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
-    app.add_handler(MessageHandler(filters.TEXT & (~filters.COMMAND), store_message))
-    app.add_handler(CommandHandler("resumen", summarize))
+
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("resumen", resumir))
+    app.add_handler(CommandHandler("resume", resumir))  # Alias en inglés opcional
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, almacenar_mensaje))  # Captura solo texto, no comandos
+
     print("Bot corriendo...")
     app.run_polling()
 
