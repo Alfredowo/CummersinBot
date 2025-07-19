@@ -67,6 +67,9 @@ def resumir_con_huggingface(mensajes):
         headers = {}
         if HUGGINGFACE_API_KEY:
             headers["Authorization"] = f"Bearer {HUGGINGFACE_API_KEY}"
+            logger.info("Usando Hugging Face con API key (límites altos)")
+        else:
+            logger.info("Usando Hugging Face sin API key (límites básicos)")
         
         # Preparar el prompt
         texto_completo = "\n".join(mensajes[-20:])  # Últimos 20 mensajes
