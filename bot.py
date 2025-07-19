@@ -23,10 +23,14 @@ AZURE_OPENAI_ENDPOINT = os.getenv("AZURE_OPENAI_ENDPOINT")  # Tu endpoint de Azu
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")  # Token de GitHub para Models API
 HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY")  # Opcional, para más límites
 
+# DEBUG: Mostrar el valor crudo antes de limpiar
+logger.info(f"OPENAI_API_KEY raw: '{OPENAI_API_KEY}'")
+
 # Limpiar API key ANTES de validación (Railway bug: agrega = extra)
 if OPENAI_API_KEY and OPENAI_API_KEY.startswith("="):
     OPENAI_API_KEY = OPENAI_API_KEY[1:]
     logger.info("✅ Corregido: Railway agregó un '=' extra, removido automáticamente")
+    logger.info(f"OPENAI_API_KEY después de limpiar: '{OPENAI_API_KEY[:15]}...'")
 
 # Validación temprana (después de limpiar)
 if not TELEGRAM_TOKEN:
@@ -35,7 +39,7 @@ if not OPENAI_API_KEY:
     logger.warning("OPENAI_API_KEY no configurada - modo de prueba activado")
     OPENAI_API_KEY = "demo-key"  # Clave temporal para evitar errores
 elif not OPENAI_API_KEY.startswith("sk-"):
-    logger.warning(f"OPENAI_API_KEY no es válida (no empieza con 'sk-'): {OPENAI_API_KEY[:20]}...")
+    logger.warning(f"OPENAI_API_KEY no es válida (no empieza con 'sk-'): '{OPENAI_API_KEY[:20]}...'")
     logger.info("💡 Tip: Verifica la configuración en Railway")
     OPENAI_API_KEY = "demo-key"  # Clave temporal
 else:
