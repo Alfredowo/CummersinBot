@@ -24,17 +24,21 @@ GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")  # Token de GitHub para Models API
 HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY")  # Opcional, para más límites
 
 # TEMPORAL: Hardcodear API key para testing (REMOVER DESPUÉS)
-if not OPENAI_API_KEY or OPENAI_API_KEY.startswith("="):
+if not OPENAI_API_KEY or OPENAI_API_KEY.strip().startswith("="):
     OPENAI_API_KEY = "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"
     logger.info("🧪 TESTING: Usando API key hardcodeada temporalmente")
 
 # DEBUG: Mostrar el valor crudo antes de limpiar
-logger.info(f"OPENAI_API_KEY raw: '{OPENAI_API_KEY[:15]}...'")
+logger.info(f"OPENAI_API_KEY raw: '{OPENAI_API_KEY}'")
 
-# Limpiar API key ANTES de validación (Railway bug: agrega = extra)
-if OPENAI_API_KEY and OPENAI_API_KEY.startswith("="):
-    OPENAI_API_KEY = OPENAI_API_KEY[1:]
-    logger.info("✅ Corregido: Railway agregó un '=' extra, removido automáticamente")
+# Limpiar API key ANTES de validación (Railway bug: agrega espacios y = extra)
+if OPENAI_API_KEY:
+    # Remover espacios al inicio y final
+    OPENAI_API_KEY = OPENAI_API_KEY.strip()
+    # Remover = al inicio si existe
+    if OPENAI_API_KEY.startswith("="):
+        OPENAI_API_KEY = OPENAI_API_KEY[1:]
+        logger.info("✅ Corregido: Railway agregó un '=' extra, removido automáticamente")
     logger.info(f"OPENAI_API_KEY después de limpiar: '{OPENAI_API_KEY[:15]}...'")
 
 # Validación temprana (después de limpiar)
