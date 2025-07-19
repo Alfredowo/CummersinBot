@@ -145,6 +145,8 @@ async def almacenar_mensaje(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.debug(f"Mensaje: {update.message.text}")
 
 async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    global openai_available  # Declarar al inicio de la función
+    
     chat_id = update.effective_chat.id
     mensajes = chat_messages.get(chat_id, [])
 
@@ -182,7 +184,6 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception as e:
             logger.warning(f"OpenAI falló, intentando con modelo gratuito: {e}")
             # Marcar OpenAI como no disponible para próximas requests
-            global openai_available
             openai_available = False
 
     # Intentar con Hugging Face como respaldo
