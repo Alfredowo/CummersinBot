@@ -26,7 +26,7 @@ HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY")  # Opcional, para más l�
 # Limpiar API key (remover = al inicio si existe)
 if OPENAI_API_KEY and OPENAI_API_KEY.startswith("="):
     OPENAI_API_KEY = OPENAI_API_KEY[1:]
-    logger.warning("Se removió un '=' extra al inicio de OPENAI_API_KEY")
+    logger.info("✅ Se removió un '=' extra al inicio de OPENAI_API_KEY")
 
 # Validación temprana
 if not TELEGRAM_TOKEN:
@@ -37,7 +37,10 @@ if not OPENAI_API_KEY:
 else:
     if not OPENAI_API_KEY.startswith("sk-"):
         logger.warning(f"OPENAI_API_KEY no es válida (no empieza con 'sk-'): {OPENAI_API_KEY[:20]}...")
+        logger.info("💡 Tip: Verifica que no tenga caracteres extra al inicio")
         OPENAI_API_KEY = "demo-key"  # Clave temporal
+    else:
+        logger.info("✅ OPENAI_API_KEY válida detectada")
 
 logger.info(f"API Key configurada: {OPENAI_API_KEY[:12]}...{OPENAI_API_KEY[-4:]}")
 
@@ -61,8 +64,17 @@ if GITHUB_TOKEN:
     except Exception as e:
         logger.warning(f"GitHub Models API no disponible: {e}")
 
-# Probar Azure OpenAI segundo
-if not github_available and AZURE_OPENAI_KEY and AZURE_OPENAI_ENDPOINT:
+# Probar OpenAI regular (después de limpiar la API key)
+if OPENAI_API_KEY and OPENAI_API_KEY != "demo-key" and OPENAI_API_KEY.startswith("sk-"):
+    try:
+        client = OpenAI(api_key=OPENAI_API_KEY)
+        openai_available = True
+        logger.info("🎉 Cliente OpenAI inicializado correctamente con créditos pagados")
+    except Exception as e:
+        logger.warning(f"No se pudo inicializar OpenAI: {e}")
+
+# Probar Azure OpenAI como respaldo
+if not openai_available and AZURE_OPENAI_KEY and AZURE_OPENAI_ENDPOINT:
     try:
         from openai import AzureOpenAI
         client = AzureOpenAI(
@@ -74,15 +86,6 @@ if not github_available and AZURE_OPENAI_KEY and AZURE_OPENAI_ENDPOINT:
         logger.info("Cliente Azure OpenAI inicializado correctamente")
     except Exception as e:
         logger.warning(f"No se pudo inicializar Azure OpenAI: {e}")
-
-# Si no hay GitHub ni Azure, probar OpenAI regular
-if not github_available and not azure_available and OPENAI_API_KEY and OPENAI_API_KEY != "demo-key":
-    try:
-        client = OpenAI(api_key=OPENAI_API_KEY)
-        openai_available = True
-        logger.info("Cliente OpenAI regular inicializado")
-    except Exception as e:
-        logger.warning(f"No se pudo inicializar OpenAI: {e}")
 
 # Si no hay ninguno disponible
 if not github_available and not azure_available and not openai_available:
@@ -371,8 +374,38 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             logger.warning(f"GitHub Models API falló: {e}")
             github_available = False
 
-    # 2. Intentar con Azure OpenAI si GitHub falla
-    if azure_available and client:
+    # 2. Intentar con OpenAI si GitHub falla (ahora que tienes créditos)
+    if openai_available and client:
+        try:
+            prompt = (
+                "Resume los siguientes mensajes del grupo de Telegram de forma clara, concisa y útil. "
+                "Identifica los temas principales y proporciona un resumen coherente:\n\n"
+                + "\n".join(mensajes[-30:])
+            )
+
+            logger.info(f"Intentando con OpenAI: {len(mensajes[-30:])} mensajes")
+
+            response = client.chat.completions.create(
+                model="gpt-4o-mini",  # Modelo más económico pero muy bueno
+                messages=[
+                    {"role": "system", "content": "Eres un asistente experto en resumir conversaciones de Telegram. Proporciona resúmenes claros, informativos y bien estructurados en español."},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.3,
+                max_tokens=400,
+            )
+
+            resumen = response.choices[0].message.content.strip()
+            await update.effective_chat.send_message(f"📝 *Resumen del chat (OpenAI GPT-4o-mini):*\n\n{resumen}")
+            logger.info("Resumen generado con OpenAI exitosamente")
+            return
+
+        except Exception as e:
+            logger.warning(f"OpenAI falló, probando alternativas: {e}")
+            openai_available = False
+
+    # 3. Intentar con Azure OpenAI como respaldo
+    if azure_available and client and not openai_available:
         try:
             prompt = (
                 "Resume los siguientes mensajes del grupo de Telegram de forma clara, concisa y útil. "
@@ -401,32 +434,6 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             logger.warning(f"Azure OpenAI falló, probando alternativas: {e}")
             azure_available = False
 
-    # 3. Intentar con OpenAI regular si Azure falla
-    if openai_available and client and not azure_available:
-        try:
-            prompt = (
-                "Resume los siguientes mensajes del grupo de Telegram de forma clara y concisa:\n\n"
-                + "\n".join(mensajes[-30:])
-            )
-
-            logger.info(f"Intentando con OpenAI regular: {len(mensajes[-30:])} mensajes")
-
-            response = client.chat.completions.create(
-                model="gpt-3.5-turbo",
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.5,
-                max_tokens=300,
-            )
-
-            resumen = response.choices[0].message.content.strip()
-            await update.effective_chat.send_message(f"📝 *Resumen del chat (OpenAI):*\n\n{resumen}")
-            logger.info("Resumen generado con OpenAI exitosamente")
-            return
-
-        except Exception as e:
-            logger.warning(f"OpenAI falló, intentando con modelo gratuito: {e}")
-            openai_available = False
-
     # 4. Intentar con Hugging Face como respaldo
     logger.info("Intentando con Hugging Face...")
     await update.effective_chat.send_message("🔄 Generando resumen con modelo gratuito...")
@@ -445,12 +452,14 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
     logger.info("Resumen básico generado localmente")
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if azure_available:
-        estado_ia = "🟢 Azure OpenAI disponible (Premium)"
-    elif openai_available:
-        estado_ia = "🟡 OpenAI regular disponible"
+    if openai_available:
+        estado_ia = "🎉 OpenAI GPT con créditos disponible (Premium)"
+    elif github_available:
+        estado_ia = "🟢 GitHub Models disponible (Gratuito, GPT-4o-mini)"
+    elif azure_available:
+        estado_ia = "🟡 Azure OpenAI disponible"
     else:
-        estado_ia = "� Usando modelos gratuitos"
+        estado_ia = "🔵 Usando modelos gratuitos"
     
     await update.effective_chat.send_message(
         f"¡Hola! Soy tu bot de resúmenes avanzado 🤖\n\n"
@@ -461,10 +470,11 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/status` - Ver mensajes almacenados\n"
         "• `/test` - Probar calidad de modelos\n\n"
         "🔄 *Modelos disponibles (por prioridad):*\n"
-        "1. **Azure OpenAI GPT-4** (premium, máxima calidad)\n"
-        "2. **OpenAI GPT-3.5** (buena calidad)\n"
-        "3. **BART/FLAN-T5** (gratuito, excelente)\n"
-        "4. **Análisis inteligente** (siempre disponible)\n\n"
+        "1. **GitHub Models GPT-4o-mini** (gratuito, excelente)\n"
+        "2. **OpenAI GPT-4/3.5** (premium con créditos)\n"
+        "3. **Azure OpenAI** (enterprise)\n"
+        "4. **BART/FLAN-T5** (gratuito Hugging Face)\n"
+        "5. **Análisis inteligente** (siempre disponible)\n\n"
         "💡 *Nota:* Solo resumo mensajes enviados después de estar activo."
     )
 
