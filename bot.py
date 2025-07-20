@@ -179,6 +179,59 @@ def resumir_con_openai(mensajes, personalidad="sarcastico", longitud="medio"):
         logger.exception("Error al usar OpenAI")
         return None
 
+def analizar_con_prompt_personalizado(mensajes, prompt_usuario):
+    """
+    Función para análisis personalizado usando prompts del usuario
+    """
+    try:
+        if not openai_available or not client:
+            return None
+            
+        # Preparar mensajes para el chat
+        if isinstance(mensajes[0], dict):
+            mensajes_formateados = []
+            for msg in mensajes[-30:]:  # Últimos 30 mensajes
+                timestamp_str = msg['timestamp'].strftime('%H:%M')
+                mensaje_formateado = f"[{timestamp_str}] {msg['user']}: {msg['text']}"
+                mensajes_formateados.append(mensaje_formateado)
+            
+            texto_conversacion = "\n".join(mensajes_formateados)
+        else:
+            texto_conversacion = "\n".join(mensajes[-30:])
+        
+        # System prompt base para análisis personalizado
+        system_prompt = (
+            "Eres un asistente de IA especializado en analizar conversaciones de Telegram. "
+            "Tu trabajo es responder a las solicitudes específicas del usuario basándote "
+            "únicamente en el contenido de la conversación proporcionada. "
+            "Sé preciso, útil y responde en español. "
+            "Si no puedes encontrar información relevante en la conversación, dilo claramente."
+        )
+        
+        response = client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=[
+                {
+                    "role": "system", 
+                    "content": system_prompt
+                },
+                {
+                    "role": "user", 
+                    "content": f"Conversación de Telegram:\n\n{texto_conversacion}\n\n---\n\nSolicitud del usuario: {prompt_usuario}"
+                }
+            ],
+            temperature=0.3,  # Menos creatividad, más precisión
+            max_tokens=600,
+        )
+        
+        respuesta = response.choices[0].message.content.strip()
+        logger.info("Análisis personalizado generado exitosamente")
+        return respuesta
+            
+    except Exception as e:
+        logger.exception("Error en análisis personalizado")
+        return None
+
 def filtrar_mensajes_por_periodo(mensajes, horas=None, dias=None):
     """
     Filtra mensajes por periodo de tiempo
@@ -200,18 +253,92 @@ def filtrar_mensajes_por_periodo(mensajes, horas=None, dias=None):
 
 def filtrar_mensajes_por_tema(mensajes, tema_palabras):
     """
-    Filtra mensajes que contengan palabras clave del tema
+    Filtra mensajes que contengan palabras clave del tema usando búsqueda inteligente
     """
     if not tema_palabras:
         return mensajes
     
-    tema_palabras_lower = [palabra.lower() for palabra in tema_palabras]
+    # Diccionario de sinónimos y palabras relacionadas
+    sinonimos = {
+        # Saludos
+        "saludo": ["hola", "hey", "hi", "buenas", "buenos", "que tal", "qué tal", "saludos", "holaa", "holaaa"],
+        "despedida": ["adiós", "adios", "bye", "chao", "nos vemos", "hasta luego", "hasta", "me voy"],
+        
+        # Emociones
+        "feliz": ["feliz", "contento", "alegre", "bien", "genial", "excelente", "perfecto", "😊", "😄", "🎉"],
+        "triste": ["triste", "mal", "deprimido", "llorar", "😢", "😭", "pena", "lástima"],
+        "enojado": ["enojado", "molesto", "furioso", "rabioso", "😡", "🤬", "ira", "odio"],
+        
+        # Trabajo/Estudio
+        "trabajo": ["trabajo", "oficina", "jefe", "empresa", "laboral", "empleado", "sueldo", "reunión"],
+        "estudio": ["estudio", "universidad", "colegio", "examen", "tarea", "profesor", "clase", "estudiante"],
+        
+        # Tecnología
+        "programación": ["programación", "código", "python", "javascript", "html", "css", "desarrollo", "bug", "error"],
+        "computadora": ["computadora", "pc", "laptop", "ordenador", "windows", "mac", "linux"],
+        
+        # Comida
+        "comida": ["comida", "comer", "almuerzo", "desayuno", "cena", "hambre", "restaurante", "cocinar"],
+        "bebida": ["bebida", "agua", "café", "té", "jugo", "cerveza", "vino", "sed"],
+        
+        # Tiempo
+        "mañana": ["mañana", "am", "madrugada", "temprano", "amanecer"],
+        "tarde": ["tarde", "pm", "atardecer"],
+        "noche": ["noche", "nocturno", "madrugada", "dormir"],
+        
+        # Familia
+        "familia": ["familia", "papá", "mamá", "hermano", "hermana", "hijo", "hija", "abuelo", "abuela"],
+        "amigos": ["amigo", "amiga", "amigos", "amistad", "compañero", "buddy"],
+        
+        # Problemas
+        "problema": ["problema", "error", "fallo", "issue", "bug", "dificultad", "complicación"],
+        "ayuda": ["ayuda", "help", "socorro", "auxilio", "favor", "apoyo"],
+        
+        # Dinero
+        "dinero": ["dinero", "plata", "efectivo", "peso", "dólar", "euro", "banco", "tarjeta"],
+        "compra": ["comprar", "compra", "shopping", "tienda", "precio", "costo", "venta"],
+        
+        # Transporte
+        "transporte": ["auto", "carro", "bus", "metro", "taxi", "uber", "bicicleta", "caminar"],
+        "viaje": ["viaje", "viajar", "vacaciones", "turismo", "hotel", "avión", "aeropuerto"],
+    }
+    
+    # Expandir tema_palabras con sinónimos
+    palabras_expandidas = set()
+    for palabra in tema_palabras:
+        palabra_lower = palabra.lower()
+        palabras_expandidas.add(palabra_lower)
+        
+        # Buscar en sinónimos
+        for categoria, lista_sinonimos in sinonimos.items():
+            if palabra_lower in lista_sinonimos or palabra_lower == categoria:
+                palabras_expandidas.update(lista_sinonimos)
+    
     mensajes_filtrados = []
     
     for msg in mensajes:
         texto = msg['text'].lower() if isinstance(msg, dict) else msg.lower()
-        if any(palabra in texto for palabra in tema_palabras_lower):
+        
+        # Búsqueda exacta mejorada
+        if any(palabra in texto for palabra in palabras_expandidas):
             mensajes_filtrados.append(msg)
+            continue
+        
+        # Búsqueda por similitud de palabras (coincidencias parciales)
+        palabras_texto = texto.split()
+        for palabra_busqueda in palabras_expandidas:
+            for palabra_texto in palabras_texto:
+                # Coincidencia parcial (útil para variaciones como "holaaaa")
+                if len(palabra_busqueda) >= 3 and palabra_busqueda in palabra_texto:
+                    mensajes_filtrados.append(msg)
+                    break
+                # Coincidencia inversa para palabras cortas
+                elif len(palabra_texto) >= 3 and palabra_texto in palabra_busqueda:
+                    mensajes_filtrados.append(msg)
+                    break
+            else:
+                continue
+            break
     
     return mensajes_filtrados
 
@@ -261,6 +388,144 @@ async def enviar_y_almacenar(update, context, mensaje):
     chat_id = update.effective_chat.id
     await update.effective_chat.send_message(mensaje)
     await almacenar_respuesta_bot(chat_id, mensaje, context)
+
+async def analizar_personalizado(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Comando para análisis personalizado con prompts del usuario"""
+    chat_id = update.effective_chat.id
+    mensajes = chat_messages.get(chat_id, [])
+    
+    # Obtener el prompt del usuario
+    args = context.args if context.args else []
+    
+    if not args:
+        await enviar_y_almacenar(update, context,
+            "🧠 **Análisis Personalizado con IA**\n\n"
+            "Usa este comando para hacer preguntas específicas sobre la conversación.\n\n"
+            
+            "📝 **Formato:**\n"
+            "`/analizar tu pregunta aquí`\n\n"
+            
+            "🎯 **Ejemplos útiles:**\n"
+            "• `/analizar ¿Qué decisiones se tomaron?`\n"
+            "• `/analizar ¿Hay alguna pregunta sin responder?`\n"
+            "• `/analizar ¿Cuáles fueron los temas principales?`\n"
+            "• `/analizar ¿Quién fue el más activo en el chat?`\n"
+            "• `/analizar ¿Hubo algún conflicto o desacuerdo?`\n"
+            "• `/analizar Extrae todas las tareas mencionadas`\n"
+            "• `/analizar ¿Qué información importante se compartió?`\n"
+            "• `/analizar Resume solo los mensajes de [nombre]`\n\n"
+            
+            "✨ **Puedes combinar con filtros:**\n"
+            "• `/analizar --horas 2 ¿Qué pasó recientemente?`\n"
+            "• `/analizar --tema trabajo ¿Hay problemas laborales?`\n\n"
+            
+            "💡 **Tip:** Sé específico en tu pregunta para obtener mejores resultados."
+        )
+        return
+    
+    if not mensajes:
+        await enviar_y_almacenar(update, context,
+            "❌ **No hay mensajes para analizar**\n\n"
+            "💡 El bot necesita tener mensajes almacenados para poder analizarlos.\n"
+            "Envía algunos mensajes y luego usa `/analizar` con tu pregunta."
+        )
+        return
+    
+    # Parsear argumentos (similar a resumir pero más simple)
+    horas = None
+    dias = None
+    tema_palabras = []
+    prompt_palabras = []
+    
+    i = 0
+    while i < len(args):
+        arg = args[i].lower()
+        if arg in ['--horas', '-h'] and i + 1 < len(args):
+            try:
+                horas = int(args[i + 1])
+                i += 2
+            except ValueError:
+                await enviar_y_almacenar(update, context, "❌ El número de horas debe ser un entero. Ejemplo: `/analizar --horas 2 tu pregunta`")
+                return
+        elif arg in ['--dias', '-d'] and i + 1 < len(args):
+            try:
+                dias = int(args[i + 1])
+                i += 2
+            except ValueError:
+                await enviar_y_almacenar(update, context, "❌ El número de días debe ser un entero. Ejemplo: `/analizar --dias 1 tu pregunta`")
+                return
+        elif arg in ['--tema', '-t'] and i + 1 < len(args):
+            i += 1
+            while i < len(args) and not args[i].startswith('-'):
+                tema_palabras.append(args[i])
+                i += 1
+        else:
+            # Todo lo demás es parte del prompt
+            prompt_palabras.append(args[i])
+            i += 1
+    
+    if not prompt_palabras:
+        await enviar_y_almacenar(update, context,
+            "❓ **Falta tu pregunta**\n\n"
+            "Necesitas incluir una pregunta o solicitud después de los filtros.\n\n"
+            "📝 **Ejemplo:** `/analizar --horas 2 ¿Qué temas se discutieron?`"
+        )
+        return
+    
+    # Aplicar filtros si los hay
+    mensajes_filtrados = mensajes.copy()
+    
+    if horas or dias:
+        mensajes_filtrados = filtrar_mensajes_por_periodo(mensajes_filtrados, horas, dias)
+        if not mensajes_filtrados:
+            periodo = f"{horas} horas" if horas else f"{dias} días"
+            await enviar_y_almacenar(update, context, f"❌ No hay mensajes en las últimas {periodo}.")
+            return
+    
+    if tema_palabras:
+        mensajes_filtrados = filtrar_mensajes_por_tema(mensajes_filtrados, tema_palabras)
+        if not mensajes_filtrados:
+            tema_str = ', '.join(tema_palabras)
+            await enviar_y_almacenar(update, context, f"❌ No encontré mensajes sobre '{tema_str}'.")
+            return
+    
+    # Construir el prompt del usuario
+    prompt_usuario = ' '.join(prompt_palabras)
+    
+    # Mostrar estadísticas si se aplicaron filtros
+    if len(mensajes_filtrados) != len(mensajes):
+        stats_msg = f"📊 **Analizando:** {len(mensajes_filtrados)}/{len(mensajes)} mensajes"
+        if horas:
+            stats_msg += f", últimas {horas}h"
+        if dias:
+            stats_msg += f", últimos {dias}d"
+        if tema_palabras:
+            stats_msg += f", tema: {', '.join(tema_palabras)}"
+        await enviar_y_almacenar(update, context, stats_msg)
+    
+    # Analizar con OpenAI
+    if openai_available:
+        try:
+            await enviar_y_almacenar(update, context, f"🔄 Analizando con IA: '{prompt_usuario}'...")
+            
+            respuesta = analizar_con_prompt_personalizado(mensajes_filtrados, prompt_usuario)
+            
+            if respuesta:
+                await enviar_y_almacenar(update, context, f"🧠 **Análisis IA:**\n\n{respuesta}")
+                logger.info(f"Análisis personalizado completado: {prompt_usuario}")
+                return
+            else:
+                await enviar_y_almacenar(update, context, "❌ Error al procesar el análisis. Inténtalo de nuevo.")
+                
+        except Exception as e:
+            logger.warning(f"Error en análisis personalizado: {e}")
+            await enviar_y_almacenar(update, context, "❌ Error temporal. Inténtalo en unos momentos.")
+    else:
+        await enviar_y_almacenar(update, context,
+            "❌ **OpenAI no configurado**\n\n"
+            "Esta funcionalidad requiere configurar OPENAI_API_KEY.\n"
+            "💡 Los análisis personalizados necesitan IA para funcionar correctamente."
+        )
 
 async def show_filter_guide(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Mostrar guía detallada de filtros con ejemplos prácticos"""
@@ -620,14 +885,21 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "📝 **Comandos básicos:**\n"
         "• `/start` - Mensaje de bienvenida\n"
         "• `/resumen` - Resumen básico (casual medio por defecto)\n"
+        "• `/analizar tu pregunta` - Análisis personalizado con IA 🆕\n"
         "• `/help` - Esta ayuda que estás leyendo\n"
         "• `/filtros` - Guía completa de filtros con ejemplos\n\n"
         
         "🔧 **Filtros principales:**\n"
         "• `--horas X` / `--dias X` - Cualquier período (dinámico)\n"
-        "• `--tema palabra1 palabra2` - Cualquier palabra (dinámico)\n"
+        "• `--tema palabra1 palabra2` - Cualquier palabra (dinámico, búsqueda inteligente) 🆕\n"
         "• `--personalidad casual/sarcastico/normal/dramatico` (fijo)\n"
         "• `--longitud corto/medio/largo` (fijo)\n\n"
+        
+        "🧠 **Análisis personalizado:**\n"
+        "• `/analizar ¿Qué decisiones se tomaron?`\n"
+        "• `/analizar ¿Hay preguntas sin responder?`\n"
+        "• `/analizar Extrae todas las tareas mencionadas`\n"
+        "• `/analizar --horas 2 ¿Qué pasó recientemente?`\n\n"
         
         "📊 **Gestión:**\n"
         "• `/stats` - Estadísticas del chat\n"
@@ -637,11 +909,12 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         "🎯 **Ejemplos rápidos:**\n"
         "• `/resumen --horas 3` - Últimas 3 horas\n"
-        "• `/resumen --tema mi gato` - Solo sobre tu gato\n"
+        "• `/resumen --tema saludo` - Detecta 'hola', 'buenas', etc. 🆕\n"
         "• `/resumen --personalidad sarcastico --longitud corto` - Breve y divertido\n\n"
         
         "💡 **Recuerda:**\n"
         "• **Tiempo y tema:** Usa cualquier número/palabra\n"
+        "• **Búsqueda inteligente:** 'saludo' encuentra 'hola', 'buenas', etc.\n"
         "• **Personalidad y longitud:** Solo opciones predefinidas\n"
         "• Combina filtros como quieras\n"
         "• Usa `/filtros` para guía completa\n\n"
@@ -649,7 +922,7 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"⚙️ **Límites:** {MAX_MESSAGES_PER_CHAT} mensajes, {MAX_WORDS_PER_ANALYSIS:,} palabras\n"
         "🧠 **Motor:** OpenAI GPT-4o-mini\n\n"
         
-        "✨ ¡Experimenta con tus propias palabras y tiempos!"
+        "✨ ¡Experimenta con tus propias palabras, tiempos y preguntas!"
     )
     
     await enviar_y_almacenar(update, context, help_msg)
@@ -669,16 +942,22 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         stats_texto = f"\n📊 **Este chat:** {len(mensajes)} mensajes, ~{total_palabras} palabras almacenadas"
     
     await enviar_y_almacenar(update, context,
-        f"¡Hola! Soy tu bot de resúmenes con personalidad 🤖✨\n\n"
+        f"¡Hola! Soy tu bot de resúmenes con IA avanzada 🤖✨\n\n"
         f"📊 *Estado actual:* {estado_ia}{stats_texto}\n\n"
-        "📝 **Comandos básicos:**\n"
-        "• `/resumen` - Resumen casual medio (por defecto)\n"
+        "📝 **Comandos principales:**\n"
+        "• `/resumen` - Resumen inteligente (casual medio por defecto)\n"
+        "• `/analizar tu pregunta` - Análisis personalizado con IA 🆕\n"
         "• `/help` - Manual completo\n"
         "• `/filtros` - Guía de filtros\n\n"
         
-        "🎯 **Filtros dinámicos (usa cualquier valor):**\n"
+        "🎯 **Filtros inteligentes (usa cualquier valor):**\n"
         "• `--horas 5` `--dias 10` - Cualquier período\n"
-        "• `--tema mi proyecto favorito` - Cualquier palabra\n\n"
+        "• `--tema saludo` - Búsqueda inteligente (encuentra 'hola', 'buenas', etc.) 🆕\n\n"
+        
+        "🧠 **Análisis personalizado (ejemplos):**\n"
+        "• `/analizar ¿Qué decisiones se tomaron?`\n"
+        "• `/analizar ¿Hay preguntas sin responder?`\n"
+        "• `/analizar Extrae todas las tareas mencionadas`\n\n"
         
         "🎛️ **Filtros fijos (opciones predefinidas):**\n"
         "• `--personalidad casual/sarcastico/normal/dramatico`\n"
@@ -781,6 +1060,7 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("resumen", resumir))
     app.add_handler(CommandHandler("resume", resumir))  # Alias en inglés
+    app.add_handler(CommandHandler("analizar", analizar_personalizado))  # Análisis personalizado 🆕
     
     # Comandos de gestión
     app.add_handler(CommandHandler("status", status))   # Estado del chat
@@ -797,7 +1077,8 @@ def main():
     logger.info(f"📊 Límites: {MAX_MESSAGES_PER_CHAT} mensajes, {MAX_WORDS_PER_ANALYSIS:,} palabras")
     logger.info("🎭 Personalidad por defecto: Casual")
     logger.info("🧠 Sistema de ponderación activado: mensajes de usuarios tienen prioridad")
-    print("Bot corriendo con sistema de ponderación completo...")
+    logger.info("🆕 Nueva funcionalidad: Búsqueda inteligente de temas + Análisis personalizado")
+    print("Bot corriendo con búsqueda inteligente y análisis personalizado...")
     app.run_polling()
 
 if __name__ == "__main__":
