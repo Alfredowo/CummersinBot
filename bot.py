@@ -71,19 +71,43 @@ MAX_WORDS_PER_ANALYSIS = 5000  # Límite de palabras para análisis
 
 def resumir_con_openai(mensajes, personalidad="sarcastico", longitud="medio"):
     """
-    Función principal usando OpenAI GPT
+    Función principal usando OpenAI GPT con sistema de ponderación
     """
     try:
         if not openai_available or not client:
             return None
             
-        # Preparar mensajes para el chat
+        # Preparar mensajes para el chat con ponderación
         if isinstance(mensajes[0], dict):
-            # Si son objetos con metadata, incluir mensajes del bot para mantener contexto
-            texto_conversacion = "\n".join([
-                f"[{msg['timestamp'].strftime('%H:%M')}] {msg['user']}: {msg['text']}" 
-                for msg in mensajes[-30:]
-            ])
+            # Separar mensajes de usuarios y del bot para aplicar ponderación
+            mensajes_usuarios = []
+            mensajes_bot = []
+            
+            for msg in mensajes[-30:]:
+                timestamp_str = msg['timestamp'].strftime('%H:%M')
+                mensaje_formateado = f"[{timestamp_str}] {msg['user']}: {msg['text']}"
+                
+                if msg.get('is_bot', False):
+                    mensajes_bot.append(mensaje_formateado)
+                else:
+                    mensajes_usuarios.append(mensaje_formateado)
+            
+            # Construir texto con ponderación: más énfasis en usuarios
+            texto_conversacion_partes = []
+            
+            # Agregar mensajes de usuarios (peso completo)
+            if mensajes_usuarios:
+                texto_conversacion_partes.append("=== MENSAJES PRINCIPALES ===")
+                texto_conversacion_partes.extend(mensajes_usuarios)
+            
+            # Agregar mensajes del bot (peso reducido, solo para contexto)
+            if mensajes_bot:
+                texto_conversacion_partes.append("\n=== CONTEXTO ADICIONAL (RESPUESTAS DEL BOT) ===")
+                # Tomar solo los más relevantes del bot para no saturar
+                mensajes_bot_reducidos = mensajes_bot[-10:] if len(mensajes_bot) > 10 else mensajes_bot
+                texto_conversacion_partes.extend(mensajes_bot_reducidos)
+            
+            texto_conversacion = "\n".join(texto_conversacion_partes)
         else:
             # Si son solo strings
             texto_conversacion = "\n".join(mensajes[-30:])
@@ -123,6 +147,13 @@ def resumir_con_openai(mensajes, personalidad="sarcastico", longitud="medio"):
         config_longitud = longitudes.get(longitud, longitudes["medio"])
         system_prompt = personalidades.get(personalidad, personalidades["sarcastico"])
         system_prompt += f" {config_longitud['instruccion']}"
+        
+        # Agregar instrucciones sobre ponderación
+        system_prompt += ("\n\nIMPORTANTE: Los mensajes están organizados por prioridad. "
+                         "Los 'MENSAJES PRINCIPALES' son de usuarios normales y deben ser el foco principal del resumen. "
+                         "El 'CONTEXTO ADICIONAL' son respuestas del bot para mantener coherencia, "
+                         "pero NO deben dominar el resumen. Enfócate en lo que dijeron los usuarios, "
+                         "no en las respuestas del bot.")
         
         response = client.chat.completions.create(
             model="gpt-4o-mini",  # Modelo económico pero muy bueno
@@ -279,7 +310,7 @@ async def show_filter_guide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/resumen --tema javascript react --personalidad casual` → Temas técnicos\n"
         "• `/resumen --horas 24 --personalidad dramatico` → Drama del día\n\n"
         
-        "� **PUNTOS CLAVE:**\n"
+        "💡 **PUNTOS CLAVE:**\n"
         "• **Tiempo:** Cualquier número (1 hora, 15 días, 100 horas...)\n"
         "• **Tema:** Cualquier palabra que quieras buscar\n"
         "• **Personalidad:** Solo las 4 opciones disponibles\n"
@@ -296,9 +327,6 @@ async def show_filter_guide(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
     
     await enviar_y_almacenar(update, context, ejemplos_msg)
-
-
-
 
 async def almacenar_mensaje(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.message and update.message.text:
@@ -391,12 +419,12 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "🤷‍♂️ *Oh, vaya sorpresa...* No hay mensajes que resumir.\n\n"
             "💡 **Protip:** El bot solo resume mensajes enviados después de estar activo.\n"
             "Escribe algo interesante (si es posible) y luego usa `/resumen` nuevamente.\n\n"
-            "� **Filtros disponibles:**\n"
+            "🔧 **Filtros disponibles:**\n"
             "• `--horas 3` `--dias 7` - Cualquier período\n"
             "• `--tema mi proyecto` - Cualquier palabra\n"
             "• `--personalidad casual` - 4 estilos fijos\n"
             "• `--longitud medio` - 3 tamaños fijos\n\n"
-            "� **¿No sabes usar los filtros?** → `/filtros`"
+            "❓ **¿No sabes usar los filtros?** → `/filtros`"
         )
         return
 
@@ -422,7 +450,7 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await enviar_y_almacenar(update, context,
                 f"🔍 *Búsqueda infructuosa...* No encontré mensajes sobre '{tema_str}'.\n\n"
                 "💡 Tal vez deberías hablar de temas más interesantes... o escribir correctamente. 🤷‍♂️\n\n"
-                "💡 **¿No sabes usar los filtros?** Usa `/filtros` para ver ejemplos."
+                "💡 **Recuerda:** Puedes buscar cualquier palabra o frase. Usa `/filtros` para ver ejemplos."
             )
             return
 
@@ -448,7 +476,7 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if openai_available:
         try:
             logger.info(f"Intentando con OpenAI: {len(mensajes_filtrados[-30:])} mensajes")
-            await update.effective_chat.send_message("🔄 Generando resumen con OpenAI GPT-4o-mini...")
+            await enviar_y_almacenar(update, context, "🔄 Generando resumen con OpenAI GPT-4o-mini...")
             
             resumen = resumir_con_openai(mensajes_filtrados, personalidad, longitud)
             
@@ -464,7 +492,7 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # Si OpenAI no está disponible o falló
     if not openai_available:
-        await update.effective_chat.send_message(
+        await enviar_y_almacenar(update, context,
             "❌ **API de OpenAI no configurada**\n\n"
             "🔧 **Para usar el bot necesitas:**\n"
             "• Configurar OPENAI_API_KEY en las variables de entorno\n"
@@ -472,7 +500,7 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "💡 **Mientras tanto, aquí tienes un análisis básico:**"
         )
     else:
-        await update.effective_chat.send_message(
+        await enviar_y_almacenar(update, context,
             "⚠️ **La API de OpenAI falló temporalmente**\n\n"
             "🔄 **Posibles causas:**\n"
             "• Problema temporal de conectividad\n"
@@ -483,13 +511,11 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # Error final - OpenAI no disponible
     logger.warning("OpenAI no disponible - no hay fallback local")
-    await update.effective_chat.send_message(
+    await enviar_y_almacenar(update, context,
         "❌ **Servicio temporalmente no disponible**\n\n"
         "🔄 Por favor, inténtalo de nuevo en unos minutos.\n"
         "⚡ El bot solo usa OpenAI para garantizar la mejor calidad."
     )
-
-
 
 async def clear_cache(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Comando para limpiar el caché de mensajes"""
@@ -519,7 +545,7 @@ async def show_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensajes = chat_messages.get(chat_id, [])
     
     if not mensajes:
-        await update.effective_chat.send_message(
+        await enviar_y_almacenar(update, context,
             "📊 **Estadísticas del chat**\n\n"
             "❌ No hay datos para mostrar.\n"
             "💡 Envía algunos mensajes para generar estadísticas interesantes.\n\n"
@@ -584,7 +610,7 @@ async def show_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if total_mensajes >= MAX_MESSAGES_PER_CHAT * 0.8:
         stats_msg += "\n⚠️ **Advertencia:** Acercándose al límite de mensajes. Los más antiguos se eliminarán automáticamente."
     
-    await update.effective_chat.send_message(stats_msg)
+    await enviar_y_almacenar(update, context, stats_msg)
 
 async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Mostrar ayuda detallada"""
@@ -626,7 +652,7 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "✨ ¡Experimenta con tus propias palabras y tiempos!"
     )
     
-    await update.effective_chat.send_message(help_msg)
+    await enviar_y_almacenar(update, context, help_msg)
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if openai_available:
@@ -642,7 +668,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         total_palabras = contar_palabras_totales(mensajes)
         stats_texto = f"\n📊 **Este chat:** {len(mensajes)} mensajes, ~{total_palabras} palabras almacenadas"
     
-    await update.effective_chat.send_message(
+    await enviar_y_almacenar(update, context,
         f"¡Hola! Soy tu bot de resúmenes con personalidad 🤖✨\n\n"
         f"📊 *Estado actual:* {estado_ia}{stats_texto}\n\n"
         "📝 **Comandos básicos:**\n"
@@ -654,7 +680,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `--horas 5` `--dias 10` - Cualquier período\n"
         "• `--tema mi proyecto favorito` - Cualquier palabra\n\n"
         
-        "� **Filtros fijos (opciones predefinidas):**\n"
+        "🎛️ **Filtros fijos (opciones predefinidas):**\n"
         "• `--personalidad casual/sarcastico/normal/dramatico`\n"
         "• `--longitud corto/medio/largo`\n\n"
         
@@ -668,34 +694,34 @@ async def test_models(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensajes = chat_messages.get(chat_id, [])
     
     if not mensajes:
-        await update.effective_chat.send_message(
+        await enviar_y_almacenar(update, context,
             "❌ No hay mensajes para probar. Envía algunos mensajes primero."
         )
         return
     
-    await update.effective_chat.send_message("🧪 **Probando modelos disponibles...**")
+    await enviar_y_almacenar(update, context, "🧪 **Probando modelos disponibles...**")
     
     # Probar OpenAI si está disponible
     if openai_available:
-        await update.effective_chat.send_message("🔄 Probando OpenAI GPT-4o-mini...")
+        await enviar_y_almacenar(update, context, "🔄 Probando OpenAI GPT-4o-mini...")
         resumen_openai = resumir_con_openai(mensajes, "sarcastico", "medio")
         
         if resumen_openai:
-            await update.effective_chat.send_message(f"🤖 **OpenAI GPT-4o-mini:**\n{resumen_openai}")
+            await enviar_y_almacenar(update, context, f"🤖 **OpenAI GPT-4o-mini:**\n{resumen_openai}")
         else:
-            await update.effective_chat.send_message("❌ OpenAI falló temporalmente")
+            await enviar_y_almacenar(update, context, "❌ OpenAI falló temporalmente")
     else:
-        await update.effective_chat.send_message("❌ OpenAI no configurado")
+        await enviar_y_almacenar(update, context, "❌ OpenAI no configurado")
     
     # Mostrar estado simplificado
-    await update.effective_chat.send_message(
-        "� **Sistema simplificado:**\n"
+    await enviar_y_almacenar(update, context,
+        "🎯 **Sistema simplificado:**\n"
         "• Solo OpenAI GPT-4o-mini\n"
         "• Sin análisis local\n"
         "• Máxima calidad garantizada"
     )
     
-    await update.effective_chat.send_message(
+    await enviar_y_almacenar(update, context,
         "✅ **Prueba completada**\n\n"
         "💡 **Tip:** El comando `/resumen` usa automáticamente el mejor modelo disponible."
     )
@@ -706,7 +732,7 @@ async def status(update: Update, context: ContextTypes.DEFAULT_TYPE):
     count = len(mensajes)
     
     if count == 0:
-        await update.effective_chat.send_message(
+        await enviar_y_almacenar(update, context,
             "📊 **Estado del chat**\n\n"
             "❌ No tengo mensajes almacenados en este chat.\n\n"
             "💡 **Para empezar:**\n"
@@ -734,7 +760,7 @@ async def status(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 minutos = (duracion.seconds % 3600) // 60
                 tiempo_info = f"⏰ **Período:** {horas}h {minutos}m\n"
         
-        await update.effective_chat.send_message(
+        await enviar_y_almacenar(update, context,
             f"📊 **Estado del chat**\n\n"
             f"📝 **Mensajes:** {count}/{MAX_MESSAGES_PER_CHAT} ({porcentaje_mensajes:.1f}%)\n"
             f"📄 **Palabras:** {total_palabras:,}/{MAX_WORDS_PER_ANALYSIS:,} ({porcentaje_palabras:.1f}%)\n"
@@ -769,8 +795,9 @@ def main():
 
     logger.info("🤖 Bot de resúmenes con personalidad iniciado")
     logger.info(f"📊 Límites: {MAX_MESSAGES_PER_CHAT} mensajes, {MAX_WORDS_PER_ANALYSIS:,} palabras")
-    logger.info("🎭 Personalidad por defecto: Sarcástico")
-    print("Bot corriendo con nuevas funcionalidades...")
+    logger.info("🎭 Personalidad por defecto: Casual")
+    logger.info("🧠 Sistema de ponderación activado: mensajes de usuarios tienen prioridad")
+    print("Bot corriendo con sistema de ponderación completo...")
     app.run_polling()
 
 if __name__ == "__main__":
