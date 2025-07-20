@@ -91,6 +91,10 @@ def resumir_con_openai(mensajes, personalidad="sarcastico"):
                          "Usa humor mordaz, ironía sutil y comentarios sarcásticos cuando sea apropiado. "
                          "Proporciona resúmenes informativos pero con un toque de sarcasmo inteligente. "
                          "No seas cruel, solo ingeniosamente sarcástico.",
+            "casual": "Eres un asistente amigable y relajado especializado en resumir conversaciones de Telegram. "
+                     "Usa un tono conversacional, natural y cercano, como si fueras un amigo. "
+                     "Proporciona resúmenes informativos con un toque de humor ligero y comentarios ocasionales. "
+                     "Mantén un balance entre profesional y divertido.",
             "normal": "Eres un experto asistente especializado en resumir conversaciones de Telegram. "
                      "Proporciona resúmenes claros, informativos y bien estructurados en español.",
             "dramatico": "Eres un asistente dramático que convierte todo en una telenovela. "
@@ -170,147 +174,7 @@ def contar_palabras_totales(mensajes):
     return total
 
 
-def resumir_con_modelo_local(mensajes, personalidad="sarcastico"):
-    """
-    Función de respaldo mejorada para análisis local inteligente con personalidad
-    """
-    try:
-        if len(mensajes) < 3:
-            if personalidad == "sarcastico":
-                return "📊 *Vaya, qué conversación tan emocionante...* Muy pocos mensajes para generar algo digno de llamarse resumen. 🥱"
-            else:
-                return "📊 Muy pocos mensajes para generar un resumen significativo."
-        
-        # Extraer texto de los mensajes
-        if isinstance(mensajes[0], dict):
-            textos = [msg['text'] for msg in mensajes[-30:]]
-            usuarios = list(set([msg['user'] for msg in mensajes[-30:]]))
-        else:
-            textos = mensajes[-30:]
-            usuarios = ["Usuario"]
-        
-        # Análisis más sofisticado
-        texto_completo = " ".join(textos).lower()
-        mensajes_completos = [texto.lower() for texto in textos]
-        
-        # Palabras clave más inteligentes
-        palabras_comunes = {
-            "el", "la", "de", "que", "y", "en", "un", "es", "se", "no", "te", "lo", "le", "da", "su", "por", "son", 
-            "con", "para", "al", "del", "los", "las", "pero", "sus", "una", "como", "está", "han", "si", "me", "ya", 
-            "muy", "este", "esta", "más", "todo", "hay", "van", "fue", "ser", "o", "a", "ha", "puede", "son", "también", 
-            "sobre", "cuando", "hacer", "ahí", "bien", "aquí", "algo", "vez", "creo", "dice", "dijo", "vamos", "hola",
-            "jaja", "jeje", "xd", "ok", "sí", "bueno", "pues", "entonces", "porque", "así", "nada", "todo", "eso"
-        }
-        
-        # Contar palabras significativas
-        palabras = texto_completo.replace(',', ' ').replace('.', ' ').replace('?', ' ').replace('!', ' ').split()
-        conteo = {}
-        for palabra in palabras:
-            if len(palabra) > 3 and palabra not in palabras_comunes and palabra.isalpha():
-                conteo[palabra] = conteo.get(palabra, 0) + 1
-        
-        # Detectar patrones de conversación
-        preguntas = sum(1 for msg in mensajes_completos if '?' in msg)
-        exclamaciones = sum(1 for msg in mensajes_completos if '!' in msg)
-        
-        # Detectar temas por palabras clave
-        temas_detectados = []
-        
-        # Categorías de temas
-        categorias = {
-            "Tecnología": ["código", "programación", "bot", "api", "servidor", "github", "python", "telegram", "openai", "error", "bug"],
-            "Trabajo": ["trabajo", "proyecto", "reunión", "cliente", "empresa", "deadline", "entrega", "tarea"],
-            "Personal": ["familia", "casa", "comida", "viaje", "vacaciones", "salud", "doctor", "amigo"],
-            "Entretenimiento": ["juego", "película", "música", "serie", "video", "youtube", "netflix"],
-            "Estudios": ["universidad", "clase", "examen", "profesor", "estudiante", "curso", "libro"],
-            "Compras": ["comprar", "precio", "tienda", "amazon", "mercado", "dinero", "pagar"],
-            "Drama": ["problema", "pelea", "discusión", "enojado", "triste", "feliz", "amor", "odio"]
-        }
-        
-        for categoria, keywords in categorias.items():
-            matches = sum(1 for word in keywords if word in texto_completo)
-            if matches >= 2:
-                temas_detectados.append(categoria)
-        
-        # Obtener palabras más frecuentes
-        palabras_frecuentes = sorted(conteo.items(), key=lambda x: x[1], reverse=True)[:8]
-        
-        # Construir resumen con personalidad
-        if personalidad == "sarcastico":
-            resumen_partes = []
-            resumen_partes.append(f"📊 **Análisis sarcástico de {len(mensajes)} mensajes** (porque alguien tiene que hacerlo):\n")
-            
-            if temas_detectados:
-                if len(temas_detectados) > 3:
-                    resumen_partes.append(f"🎯 **Temas principales:** {', '.join(temas_detectados)} (¡vaya variedad intelectual!)")
-                else:
-                    resumen_partes.append(f"🎯 **Temas principales:** {', '.join(temas_detectados)}")
-            else:
-                resumen_partes.append("🎯 **Temas principales:** Conversación tan profunda que ni mis algoritmos la entienden 🤷‍♂️")
-            
-            if palabras_frecuentes:
-                palabras_top = [palabra for palabra, count in palabras_frecuentes[:5] if count >= 2]
-                if palabras_top:
-                    resumen_partes.append(f"🔑 **Palabras más repetidas:** {', '.join(palabras_top)} (originalidad level: 0)")
-            
-            # Análisis del tono con sarcasmo
-            if preguntas > len(mensajes) * 0.4:
-                resumen_partes.append("❓ **Conversación tipo:** Sesión de preguntas existenciales (o alguien no sabe usar Google)")
-            elif exclamaciones > len(mensajes) * 0.4:
-                resumen_partes.append("❗ **Conversación tipo:** Drama intenso (que emocionante... 🙄)")
-            else:
-                resumen_partes.append("💬 **Conversación tipo:** Charla civilizada (sorprendentemente normal)")
-            
-            # Estadísticas con sarcasmo
-            palabras_totales = len(palabras)
-            promedio_palabras = palabras_totales // len(mensajes) if len(mensajes) > 0 else 0
-            if promedio_palabras < 3:
-                resumen_partes.append(f"📈 **Estadísticas:** {palabras_totales} palabras total (~{promedio_palabras} por mensaje). ¿Telegrafos?")
-            elif promedio_palabras > 20:
-                resumen_partes.append(f"📈 **Estadísticas:** {palabras_totales} palabras total (~{promedio_palabras} por mensaje). Alguien es muy hablador...")
-            else:
-                resumen_partes.append(f"📈 **Estadísticas:** {palabras_totales} palabras total (~{promedio_palabras} por mensaje)")
-            
-            if len(usuarios) > 1:
-                resumen_partes.append(f"👥 **Participantes:** {', '.join(usuarios)} ({len(usuarios)} personas intentando comunicarse)")
-            
-        else:
-            # Resumen normal
-            resumen_partes = []
-            resumen_partes.append(f"📊 **Análisis de {len(mensajes)} mensajes del chat:**\n")
-            
-            if temas_detectados:
-                resumen_partes.append(f"🎯 **Temas principales:** {', '.join(temas_detectados)}")
-            
-            if palabras_frecuentes:
-                palabras_top = [palabra for palabra, count in palabras_frecuentes[:5] if count >= 2]
-                if palabras_top:
-                    resumen_partes.append(f"🔑 **Palabras clave:** {', '.join(palabras_top)}")
-            
-            # Análisis del tono
-            if preguntas > len(mensajes) * 0.3:
-                resumen_partes.append("❓ **Conversación activa** con muchas preguntas")
-            elif exclamaciones > len(mensajes) * 0.3:
-                resumen_partes.append("❗ **Conversación animada** con emociones")
-            else:
-                resumen_partes.append("💬 **Conversación fluida** e informativa")
-            
-            # Estadísticas adicionales
-            palabras_totales = len(palabras)
-            promedio_palabras = palabras_totales // len(mensajes) if len(mensajes) > 0 else 0
-            resumen_partes.append(f"📈 **Estadísticas:** {palabras_totales} palabras total, ~{promedio_palabras} palabras por mensaje")
-            
-            if len(usuarios) > 1:
-                resumen_partes.append(f"👥 **Participantes:** {', '.join(usuarios)}")
-        
-        return "\n\n".join(resumen_partes)
-            
-    except Exception as e:
-        logger.exception("Error en resumen local")
-        if personalidad == "sarcastico":
-            return f"📊 Resumen básico: Analicé {len(mensajes)} mensajes y... bueno, algo salió mal. Típico. 🤷‍♂️"
-        else:
-            return f"📊 Resumen básico: Se analizaron {len(mensajes)} mensajes. Error en análisis detallado."
+
 
 async def almacenar_mensaje(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.message and update.message.text:
@@ -355,7 +219,7 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
     horas = None
     dias = None
     tema_palabras = []
-    personalidad = "sarcastico"  # Por defecto más divertido
+    personalidad = "casual"  # Por defecto más balanceado
     
     # Procesar argumentos
     i = 0
@@ -383,8 +247,8 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 i += 1
         elif arg in ['--personalidad', '-p'] and i + 1 < len(args):
             personalidad = args[i + 1].lower()
-            if personalidad not in ['sarcastico', 'normal', 'dramatico']:
-                personalidad = 'sarcastico'
+            if personalidad not in ['sarcastico', 'casual', 'normal', 'dramatico']:
+                personalidad = 'casual'
             i += 2
         else:
             i += 1
@@ -400,6 +264,7 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "`/resumen --horas 2` - Últimas 2 horas\n"
             "`/resumen --dias 1` - Último día\n"
             "`/resumen --tema python bot` - Solo mensajes sobre Python y bot\n"
+            "`/resumen --personalidad casual` - Relajado pero útil\n"
             "`/resumen --personalidad normal` - Sin sarcasmo (aburrido)"
         )
         return
@@ -477,14 +342,16 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "• Problema temporal de conectividad\n"
             "• Límites de uso alcanzados\n"
             "• Créditos agotados\n\n"
-            "💡 **Mientras tanto, aquí tienes un análisis básico:**"
+            "💡 **Reinténtalo en unos minutos**"
         )
 
-    # Último recurso: resumen local básico
-    logger.info("Usando resumen local básico...")
-    resumen_local = resumir_con_modelo_local(mensajes_filtrados, personalidad)
-    await update.effective_chat.send_message(resumen_local)
-    logger.info("Resumen básico generado localmente")
+    # Error final - OpenAI no disponible
+    logger.warning("OpenAI no disponible - no hay fallback local")
+    await update.effective_chat.send_message(
+        "❌ **Servicio temporalmente no disponible**\n\n"
+        "🔄 Por favor, inténtalo de nuevo en unos minutos.\n"
+        "⚡ El bot solo usa OpenAI para garantizar la mejor calidad."
+    )
 
 
 
@@ -590,25 +457,28 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         "📝 **Comandos básicos:**\n"
         "• `/start` - Mensaje de bienvenida\n"
-        "• `/resumen` - Resumen básico (modo sarcástico por defecto)\n"
+        "• `/resumen` - Resumen básico (modo casual por defecto)\n"
         "• `/help` - Esta ayuda que estás leyendo\n\n"
         
         "🔧 **Comandos avanzados:**\n"
         "• `/resumen --horas 2` - Últimas 2 horas\n"
         "• `/resumen --dias 1` - Último día\n"
         "• `/resumen --tema python bot` - Solo sobre Python y bot\n"
+        "• `/resumen --personalidad sarcastico` - Con sarcasmo divertido\n"
+        "• `/resumen --personalidad casual` - Relajado pero útil\n"
         "• `/resumen --personalidad normal` - Sin sarcasmo (aburrido)\n"
         "• `/resumen --personalidad dramatico` - Estilo telenovela\n\n"
         
         "📊 **Gestión:**\n"
         "• `/stats` - Estadísticas detalladas del chat\n"
         "• `/clear` - Limpiar caché de mensajes\n"
-        "• `/test` - Probar OpenAI y análisis local\n"
+        "• `/test` - Probar conexión OpenAI\n"
         "• `/status` - Ver mensajes almacenados\n\n"
         
         "🎯 **Combinaciones útiles:**\n"
         "• `/resumen --horas 4 --tema trabajo` - Últimas 4h sobre trabajo\n"
-        "• `/resumen --dias 2 --personalidad dramatico` - Drama de 2 días\n\n"
+        "• `/resumen --dias 2 --personalidad casual` - Relajado de 2 días\n"
+        "• `/resumen --personalidad dramatico --tema amor` - Drama romántico\n\n"
         
         "⚙️ **Límites técnicos:**\n"
         f"• Máximo mensajes: {MAX_MESSAGES_PER_CHAT}\n"
@@ -649,7 +519,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"¡Hola! Soy tu bot de resúmenes con personalidad 🤖✨\n\n"
         f"📊 *Estado actual:* {estado_ia}{stats_texto}\n\n"
         "📝 **Comandos rápidos:**\n"
-        "• `/resumen` - Resumen sarcástico (divertido)\n"
+        "• `/resumen` - Resumen casual (equilibrado)\n"
+        "• `/resumen --personalidad sarcastico` - Divertido con sarcasmo\n"
         "• `/resumen --personalidad normal` - Resumen serio (aburrido)\n"
         "• `/help` - Manual completo con todos los trucos\n"
         "• `/stats` - Estadísticas detalladas del chat\n"
@@ -687,10 +558,13 @@ async def test_models(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         await update.effective_chat.send_message("❌ OpenAI no configurado")
     
-    # Probar análisis local
-    await update.effective_chat.send_message("🔄 Probando análisis local...")
-    resumen_local = resumir_con_modelo_local(mensajes, "sarcastico")
-    await update.effective_chat.send_message(f"📊 **Análisis Local:**\n{resumen_local}")
+    # Mostrar estado simplificado
+    await update.effective_chat.send_message(
+        "� **Sistema simplificado:**\n"
+        "• Solo OpenAI GPT-4o-mini\n"
+        "• Sin análisis local\n"
+        "• Máxima calidad garantizada"
+    )
     
     await update.effective_chat.send_message(
         "✅ **Prueba completada**\n\n"
