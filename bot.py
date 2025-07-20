@@ -253,92 +253,18 @@ def filtrar_mensajes_por_periodo(mensajes, horas=None, dias=None):
 
 def filtrar_mensajes_por_tema(mensajes, tema_palabras):
     """
-    Filtra mensajes que contengan palabras clave del tema usando búsqueda inteligente
+    Filtra mensajes que contengan palabras clave del tema
     """
     if not tema_palabras:
         return mensajes
     
-    # Diccionario de sinónimos y palabras relacionadas
-    sinonimos = {
-        # Saludos
-        "saludo": ["hola", "hey", "hi", "buenas", "buenos", "que tal", "qué tal", "saludos", "holaa", "holaaa"],
-        "despedida": ["adiós", "adios", "bye", "chao", "nos vemos", "hasta luego", "hasta", "me voy"],
-        
-        # Emociones
-        "feliz": ["feliz", "contento", "alegre", "bien", "genial", "excelente", "perfecto", "😊", "😄", "🎉"],
-        "triste": ["triste", "mal", "deprimido", "llorar", "😢", "😭", "pena", "lástima"],
-        "enojado": ["enojado", "molesto", "furioso", "rabioso", "😡", "🤬", "ira", "odio"],
-        
-        # Trabajo/Estudio
-        "trabajo": ["trabajo", "oficina", "jefe", "empresa", "laboral", "empleado", "sueldo", "reunión"],
-        "estudio": ["estudio", "universidad", "colegio", "examen", "tarea", "profesor", "clase", "estudiante"],
-        
-        # Tecnología
-        "programación": ["programación", "código", "python", "javascript", "html", "css", "desarrollo", "bug", "error"],
-        "computadora": ["computadora", "pc", "laptop", "ordenador", "windows", "mac", "linux"],
-        
-        # Comida
-        "comida": ["comida", "comer", "almuerzo", "desayuno", "cena", "hambre", "restaurante", "cocinar"],
-        "bebida": ["bebida", "agua", "café", "té", "jugo", "cerveza", "vino", "sed"],
-        
-        # Tiempo
-        "mañana": ["mañana", "am", "madrugada", "temprano", "amanecer"],
-        "tarde": ["tarde", "pm", "atardecer"],
-        "noche": ["noche", "nocturno", "madrugada", "dormir"],
-        
-        # Familia
-        "familia": ["familia", "papá", "mamá", "hermano", "hermana", "hijo", "hija", "abuelo", "abuela"],
-        "amigos": ["amigo", "amiga", "amigos", "amistad", "compañero", "buddy"],
-        
-        # Problemas
-        "problema": ["problema", "error", "fallo", "issue", "bug", "dificultad", "complicación"],
-        "ayuda": ["ayuda", "help", "socorro", "auxilio", "favor", "apoyo"],
-        
-        # Dinero
-        "dinero": ["dinero", "plata", "efectivo", "peso", "dólar", "euro", "banco", "tarjeta"],
-        "compra": ["comprar", "compra", "shopping", "tienda", "precio", "costo", "venta"],
-        
-        # Transporte
-        "transporte": ["auto", "carro", "bus", "metro", "taxi", "uber", "bicicleta", "caminar"],
-        "viaje": ["viaje", "viajar", "vacaciones", "turismo", "hotel", "avión", "aeropuerto"],
-    }
-    
-    # Expandir tema_palabras con sinónimos
-    palabras_expandidas = set()
-    for palabra in tema_palabras:
-        palabra_lower = palabra.lower()
-        palabras_expandidas.add(palabra_lower)
-        
-        # Buscar en sinónimos
-        for categoria, lista_sinonimos in sinonimos.items():
-            if palabra_lower in lista_sinonimos or palabra_lower == categoria:
-                palabras_expandidas.update(lista_sinonimos)
-    
+    tema_palabras_lower = [palabra.lower() for palabra in tema_palabras]
     mensajes_filtrados = []
     
     for msg in mensajes:
         texto = msg['text'].lower() if isinstance(msg, dict) else msg.lower()
-        
-        # Búsqueda exacta mejorada
-        if any(palabra in texto for palabra in palabras_expandidas):
+        if any(palabra in texto for palabra in tema_palabras_lower):
             mensajes_filtrados.append(msg)
-            continue
-        
-        # Búsqueda por similitud de palabras (coincidencias parciales)
-        palabras_texto = texto.split()
-        for palabra_busqueda in palabras_expandidas:
-            for palabra_texto in palabras_texto:
-                # Coincidencia parcial (útil para variaciones como "holaaaa")
-                if len(palabra_busqueda) >= 3 and palabra_busqueda in palabra_texto:
-                    mensajes_filtrados.append(msg)
-                    break
-                # Coincidencia inversa para palabras cortas
-                elif len(palabra_texto) >= 3 and palabra_texto in palabra_busqueda:
-                    mensajes_filtrados.append(msg)
-                    break
-            else:
-                continue
-            break
     
     return mensajes_filtrados
 
@@ -891,7 +817,7 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         "🔧 **Filtros principales:**\n"
         "• `--horas X` / `--dias X` - Cualquier período (dinámico)\n"
-        "• `--tema palabra1 palabra2` - Cualquier palabra (dinámico, búsqueda inteligente) 🆕\n"
+        "• `--tema palabra1 palabra2` - Cualquier palabra (dinámico)\n"
         "• `--personalidad casual/sarcastico/normal/dramatico` (fijo)\n"
         "• `--longitud corto/medio/largo` (fijo)\n\n"
         
@@ -899,7 +825,8 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/analizar ¿Qué decisiones se tomaron?`\n"
         "• `/analizar ¿Hay preguntas sin responder?`\n"
         "• `/analizar Extrae todas las tareas mencionadas`\n"
-        "• `/analizar --horas 2 ¿Qué pasó recientemente?`\n\n"
+        "• `/analizar --horas 2 ¿Qué pasó recientemente?`\n"
+        "• `/analizar ¿Hay saludos en el chat?` - Para búsquedas específicas\n\n"
         
         "📊 **Gestión:**\n"
         "• `/stats` - Estadísticas del chat\n"
@@ -909,12 +836,12 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         "🎯 **Ejemplos rápidos:**\n"
         "• `/resumen --horas 3` - Últimas 3 horas\n"
-        "• `/resumen --tema saludo` - Detecta 'hola', 'buenas', etc. 🆕\n"
+        "• `/resumen --tema python` - Solo sobre Python\n"
         "• `/resumen --personalidad sarcastico --longitud corto` - Breve y divertido\n\n"
         
         "💡 **Recuerda:**\n"
         "• **Tiempo y tema:** Usa cualquier número/palabra\n"
-        "• **Búsqueda inteligente:** 'saludo' encuentra 'hola', 'buenas', etc.\n"
+        "• **Análisis personalizado:** Pregunta lo que quieras sobre el chat\n"
         "• **Personalidad y longitud:** Solo opciones predefinidas\n"
         "• Combina filtros como quieras\n"
         "• Usa `/filtros` para guía completa\n\n"
@@ -950,13 +877,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/help` - Manual completo\n"
         "• `/filtros` - Guía de filtros\n\n"
         
-        "🎯 **Filtros inteligentes (usa cualquier valor):**\n"
+        "🎯 **Filtros disponibles (usa cualquier valor):**\n"
         "• `--horas 5` `--dias 10` - Cualquier período\n"
-        "• `--tema saludo` - Búsqueda inteligente (encuentra 'hola', 'buenas', etc.) 🆕\n\n"
+        "• `--tema python trabajo` - Cualquier palabra\n\n"
         
         "🧠 **Análisis personalizado (ejemplos):**\n"
         "• `/analizar ¿Qué decisiones se tomaron?`\n"
-        "• `/analizar ¿Hay preguntas sin responder?`\n"
+        "• `/analizar ¿Hay saludos en el chat?`\n"
         "• `/analizar Extrae todas las tareas mencionadas`\n\n"
         
         "🎛️ **Filtros fijos (opciones predefinidas):**\n"
@@ -1077,8 +1004,8 @@ def main():
     logger.info(f"📊 Límites: {MAX_MESSAGES_PER_CHAT} mensajes, {MAX_WORDS_PER_ANALYSIS:,} palabras")
     logger.info("🎭 Personalidad por defecto: Casual")
     logger.info("🧠 Sistema de ponderación activado: mensajes de usuarios tienen prioridad")
-    logger.info("🆕 Nueva funcionalidad: Búsqueda inteligente de temas + Análisis personalizado")
-    print("Bot corriendo con búsqueda inteligente y análisis personalizado...")
+    logger.info("🆕 Nueva funcionalidad: Análisis personalizado con prompts")
+    print("Bot corriendo con análisis personalizado...")
     app.run_polling()
 
 if __name__ == "__main__":
