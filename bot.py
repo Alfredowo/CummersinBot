@@ -236,89 +236,63 @@ async def show_filter_guide(update: Update, context: ContextTypes.DEFAULT_TYPE):
     guia_msg = (
         "🔍 **Guía Completa de Filtros** (para usuarios curiosos)\n\n"
         
-        "⏰ **FILTROS DE TIEMPO**\n"
-        "Buscan mensajes en un período específico:\n\n"
+        "⏰ **FILTROS DE TIEMPO** (dinámicos)\n"
+        "Usa cualquier número de horas o días:\n\n"
         
-        "📌 **Por horas:**\n"
         "• `/resumen --horas 1` → Última hora\n"
-        "• `/resumen --horas 12` → Últimas 12 horas\n\n"
+        "• `/resumen --horas 6` → Últimas 6 horas\n"
+        "• `/resumen --dias 2` → Últimos 2 días\n"
+        "• `/resumen --dias 30` → Último mes\n\n"
         
-        "📌 **Por días:**\n"
-        "• `/resumen --dias 1` → Último día completo\n"
-        "• `/resumen --dias 7` → Última semana\n\n"
+        "🎯 **FILTROS DE TEMA** (dinámicos)\n"
+        "Usa cualquier palabra o frase que busques:\n\n"
         
-        "🎯 **FILTROS DE TEMA**\n"
-        "Buscan mensajes que contengan palabras específicas:\n\n"
+        "• `/resumen --tema python` → Solo sobre Python\n"
+        "• `/resumen --tema mi proyecto favorito` → Esas palabras\n"
+        "• `/resumen --tema error 404 bug` → Cualquiera de esas\n"
+        "• `/resumen --tema \"frase exacta\"` → Frase específica\n\n"
         
-        "• `/resumen --tema python` → Solo mensajes sobre Python\n"
-        "• `/resumen --tema trabajo` → Solo sobre trabajo\n"
-        "• `/resumen --tema trabajo proyecto meeting` → Cualquiera de estas\n"
-        "• `/resumen --tema error bug problema` → Problemas técnicos\n\n"
+        "🎭 **FILTROS DE PERSONALIDAD** (predefinidos)\n"
+        "Elige entre estilos disponibles:\n\n"
         
-        "🎭 **FILTROS DE PERSONALIDAD**\n"
-        "Cambian el estilo del resumen:\n\n"
-        
-        "📌 **Estilos disponibles:**\n"
-        "• `--personalidad casual` → Amigable y equilibrado (defecto)\n"
+        "• `--personalidad casual` → Amigable (defecto)\n"
         "• `--personalidad sarcastico` → Divertido con ironía\n"
         "• `--personalidad normal` → Serio y profesional\n"
         "• `--personalidad dramatico` → Estilo telenovela\n\n"
         
-        "📏 **FILTROS DE LONGITUD**\n"
-        "Controlan qué tan extenso es el resumen:\n\n"
+        "📏 **FILTROS DE LONGITUD** (predefinidos)\n"
+        "Controla la extensión del resumen:\n\n"
         
-        "📌 **Longitudes disponibles:**\n"
-        "• `--longitud corto` → Breve y directo (3-4 oraciones)\n"
-        "• `--longitud medio` → Equilibrado y completo (defecto)\n"
-        "• `--longitud largo` → Detallado con contexto completo\n\n"
+        "• `--longitud corto` → 3-4 oraciones\n"
+        "• `--longitud medio` → Equilibrado (defecto)\n"
+        "• `--longitud largo` → Análisis detallado\n\n"
     )
     
     await enviar_y_almacenar(update, context, guia_msg)
     
     ejemplos_msg = (
-        "🚀 **COMBINACIONES AVANZADAS**\n"
-        "Combina filtros para resultados súper específicos:\n\n"
+        "🚀 **COMBINACIONES PRÁCTICAS**\n\n"
         
-        "📌 **Trabajo reciente:**\n"
-        "• `/resumen --horas 8 --tema trabajo proyecto`\n"
-        "• `/resumen --dias 1 --tema meeting reunion --personalidad normal`\n\n"
+        "📌 **Ejemplos reales:**\n"
+        "• `/resumen --horas 8 --tema reunión jefe` → Trabajo reciente\n"
+        "• `/resumen --dias 3 --longitud corto` → Resumen rápido\n"
+        "• `/resumen --tema javascript react --personalidad casual` → Temas técnicos\n"
+        "• `/resumen --horas 24 --personalidad dramatico` → Drama del día\n\n"
         
-        "📌 **Problemas técnicos:**\n"
-        "• `/resumen --tema error bug problema --personalidad casual`\n"
-        "• `/resumen --horas 12 --tema codigo python --personalidad sarcastico`\n\n"
+        "� **PUNTOS CLAVE:**\n"
+        "• **Tiempo:** Cualquier número (1 hora, 15 días, 100 horas...)\n"
+        "• **Tema:** Cualquier palabra que quieras buscar\n"
+        "• **Personalidad:** Solo las 4 opciones disponibles\n"
+        "• **Longitud:** Solo las 3 opciones disponibles\n"
+        "• **Orden:** No importa cómo los combines\n"
+        "• **Búsqueda:** No distingue mayúsculas/minúsculas\n\n"
         
-        "📌 **Conversaciones específicas:**\n"
-        "• `/resumen --dias 2 --tema amor relacion --personalidad dramatico`\n"
-        "• `/resumen --horas 6 --tema comida pizza --personalidad casual`\n\n"
+        "🔥 **ATAJOS:**\n"
+        "`-h` `-d` `-t` `-p` `-l` para escribir menos\n\n"
         
-        "📌 **Control de longitud:**\n"
-        "• `/resumen --longitud corto` → Resumen rápido\n"
-        "• `/resumen --tema trabajo --longitud largo` → Análisis detallado\n"
-        "• `/resumen --horas 4 --longitud medio --personalidad casual` → Completo\n\n"
+        "**Ejemplo:** `/resumen -h 12 -t \"mi proyecto\" -l corto`\n\n"
         
-        "💡 **TIPS IMPORTANTES:**\n"
-        "• Los filtros de tiempo buscan CUÁNDO se enviaron los mensajes\n"
-        "• Los filtros de tema buscan CONTENIDO de los mensajes\n"
-        "• Se pueden combinar todos los filtros juntos\n"
-        "• Si no encuentra nada, te lo dirá claramente\n"
-        "• Los filtros NO distinguen mayúsculas/minúsculas\n\n"
-        
-        "🎯 **ORDEN DE PARÁMETROS:**\n"
-        "No importa el orden, estos son equivalentes:\n"
-        "• `/resumen --horas 2 --tema python --personalidad casual`\n"
-        "• `/resumen --personalidad casual --tema python --horas 2`\n"
-        "• `/resumen --tema python --personalidad casual --horas 2`\n\n"
-        
-        "🔥 **ATAJOS RÁPIDOS:**\n"
-        "• `-h` en lugar de `--horas`\n"
-        "• `-d` en lugar de `--dias`\n"
-        "• `-t` en lugar de `--tema`\n"
-        "• `-p` en lugar de `--personalidad`\n"
-        "• `-l` en lugar de `--longitud`\n\n"
-        
-        "**Ejemplo:** `/resumen -h 4 -t trabajo -p sarcastico -l corto`\n\n"
-        
-        "💬 Ahora ya no tienes excusa para no saber usar los filtros. ¡A experimentar! 🧪"
+        "💬 ¡Experimenta con tus propias palabras y tiempos!"
     )
     
     await enviar_y_almacenar(update, context, ejemplos_msg)
@@ -415,16 +389,14 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not mensajes:
         await enviar_y_almacenar(update, context,
             "🤷‍♂️ *Oh, vaya sorpresa...* No hay mensajes que resumir.\n\n"
-            "💡 **Protip para genios:** El bot solo resume mensajes enviados después de estar activo.\n"
+            "💡 **Protip:** El bot solo resume mensajes enviados después de estar activo.\n"
             "Escribe algo interesante (si es posible) y luego usa `/resumen` nuevamente.\n\n"
-            "📚 **Comandos avanzados que probablemente no usarás:**\n"
-            "`/resumen --horas 2` - Últimas 2 horas\n"
-            "`/resumen --dias 1` - Último día\n"
-            "`/resumen --tema python bot` - Solo mensajes sobre Python y bot\n"
-            "`/resumen --personalidad casual` - Relajado pero útil\n"
-            "`/resumen --personalidad normal` - Sin sarcasmo (aburrido)\n"
-            "`/resumen --longitud corto` - Resumen breve y directo\n\n"
-            "💡 **¿No sabes usar los filtros?** Usa `/filtros` para ver la guía completa con ejemplos."
+            "� **Filtros disponibles:**\n"
+            "• `--horas 3` `--dias 7` - Cualquier período\n"
+            "• `--tema mi proyecto` - Cualquier palabra\n"
+            "• `--personalidad casual` - 4 estilos fijos\n"
+            "• `--longitud medio` - 3 tamaños fijos\n\n"
+            "� **¿No sabes usar los filtros?** → `/filtros`"
         )
         return
 
@@ -617,55 +589,41 @@ async def show_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Mostrar ayuda detallada"""
     help_msg = (
-        "🤖 **Manual del Bot Sarcástico de Resúmenes** (porque alguien lo pidió)\n\n"
+        "🤖 **Manual del Bot de Resúmenes**\n\n"
         
         "📝 **Comandos básicos:**\n"
         "• `/start` - Mensaje de bienvenida\n"
-        "• `/resumen` - Resumen básico (modo casual por defecto)\n"
-        "• `/help` - Esta ayuda que estás leyendo\n\n"
-        
-        "🔧 **Comandos avanzados:**\n"
-        "• `/resumen --horas 2` - Últimas 2 horas\n"
-        "• `/resumen --dias 1` - Último día\n"
-        "• `/resumen --tema python bot` - Solo sobre Python y bot\n"
-        "• `/resumen --personalidad sarcastico` - Con sarcasmo divertido\n"
-        "• `/resumen --personalidad casual` - Relajado pero útil\n"
-        "• `/resumen --personalidad normal` - Sin sarcasmo (aburrido)\n"
-        "• `/resumen --personalidad dramatico` - Estilo telenovela\n"
-        "• `/resumen --longitud corto` - Resumen breve y directo\n"
-        "• `/resumen --longitud largo` - Análisis detallado completo\n\n"
-        
-        "📊 **Gestión:**\n"
-        "• `/stats` - Estadísticas detalladas del chat\n"
-        "• `/clear` - Limpiar caché de mensajes\n"
-        "• `/test` - Probar conexión OpenAI\n"
-        "• `/status` - Ver mensajes almacenados\n"
+        "• `/resumen` - Resumen básico (casual medio por defecto)\n"
+        "• `/help` - Esta ayuda que estás leyendo\n"
         "• `/filtros` - Guía completa de filtros con ejemplos\n\n"
         
-        "🎯 **Combinaciones útiles:**\n"
-        "• `/resumen --horas 4 --tema trabajo` - Últimas 4h sobre trabajo\n"
-        "• `/resumen --dias 2 --personalidad casual` - Relajado de 2 días\n"
-        "• `/resumen --personalidad dramatico --tema amor` - Drama romántico\n"
-        "• `/resumen --longitud corto --tema error` - Problemas resumidos\n"
-        "• `/resumen --longitud largo --personalidad normal` - Análisis completo\n\n"
+        "🔧 **Filtros principales:**\n"
+        "• `--horas X` / `--dias X` - Cualquier período (dinámico)\n"
+        "• `--tema palabra1 palabra2` - Cualquier palabra (dinámico)\n"
+        "• `--personalidad casual/sarcastico/normal/dramatico` (fijo)\n"
+        "• `--longitud corto/medio/largo` (fijo)\n\n"
         
-        "⚙️ **Límites técnicos:**\n"
-        f"• Máximo mensajes: {MAX_MESSAGES_PER_CHAT}\n"
-        f"• Máximo palabras: {MAX_WORDS_PER_ANALYSIS:,}\n"
-        "• Los mensajes más antiguos se eliminan automáticamente\n\n"
+        "📊 **Gestión:**\n"
+        "• `/stats` - Estadísticas del chat\n"
+        "• `/status` - Estado actual\n"
+        "• `/clear` - Limpiar memoria\n"
+        "• `/test` - Probar OpenAI\n\n"
         
-        "🧠 **Modelos de IA:**\n"
-        "1. **OpenAI GPT-4o-mini** (principal, con tus créditos)\n"
-        "2. **Análisis local inteligente** (siempre disponible)\n\n"
+        "🎯 **Ejemplos rápidos:**\n"
+        "• `/resumen --horas 3` - Últimas 3 horas\n"
+        "• `/resumen --tema mi gato` - Solo sobre tu gato\n"
+        "• `/resumen --personalidad sarcastico --longitud corto` - Breve y divertido\n\n"
         
-        "💡 **Tips pro:**\n"
-        "• El bot solo recuerda mensajes enviados después de estar activo\n"
-        "• Los filtros de tiempo se basan en cuando se enviaron los mensajes\n"
-        "• El modo sarcástico es más divertido (obviamente)\n"
-        "• Usa `/clear` si quieres empezar de cero\n"
-        "• Si OpenAI no funciona, se usa análisis local automáticamente\n\n"
+        "💡 **Recuerda:**\n"
+        "• **Tiempo y tema:** Usa cualquier número/palabra\n"
+        "• **Personalidad y longitud:** Solo opciones predefinidas\n"
+        "• Combina filtros como quieras\n"
+        "• Usa `/filtros` para guía completa\n\n"
         
-        "*Comentario final:* Si llegaste hasta aquí leyendo, felicidades por tu dedicación. 👏"
+        f"⚙️ **Límites:** {MAX_MESSAGES_PER_CHAT} mensajes, {MAX_WORDS_PER_ANALYSIS:,} palabras\n"
+        "🧠 **Motor:** OpenAI GPT-4o-mini\n\n"
+        
+        "✨ ¡Experimenta con tus propias palabras y tiempos!"
     )
     
     await update.effective_chat.send_message(help_msg)
@@ -687,21 +645,21 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_chat.send_message(
         f"¡Hola! Soy tu bot de resúmenes con personalidad 🤖✨\n\n"
         f"📊 *Estado actual:* {estado_ia}{stats_texto}\n\n"
-        "📝 **Comandos rápidos:**\n"
-        "• `/resumen` - Resumen casual medio (equilibrado por defecto)\n"
-        "• `/resumen --personalidad sarcastico` - Divertido con sarcasmo\n"
-        "• `/resumen --personalidad normal` - Resumen serio (aburrido)\n"
-        "• `/resumen --longitud corto` - Resumen breve y directo\n"
-        "• `/help` - Manual completo con todos los trucos\n"
-        "• `/stats` - Estadísticas detalladas del chat\n"
-        "• `/clear` - Limpiar memoria\n\n"
-        "🎯 **Filtros avanzados:**\n"
-        "• `/resumen --horas 2` - Solo últimas 2 horas\n"
-        "• `/resumen --tema python` - Solo mensajes sobre Python\n"
-        "• `/filtros` - Ver guía completa con ejemplos\n\n"
-        "🧠 **Powered by:** OpenAI GPT-4o-mini (con tus créditos)\n\n"
-        "💡 *Nota:* Solo recuerdo mensajes enviados después de estar activo.\n"
-        # "*Comentario sarcástico opcional incluido sin costo extra.* 😏"
+        "📝 **Comandos básicos:**\n"
+        "• `/resumen` - Resumen casual medio (por defecto)\n"
+        "• `/help` - Manual completo\n"
+        "• `/filtros` - Guía de filtros\n\n"
+        
+        "🎯 **Filtros dinámicos (usa cualquier valor):**\n"
+        "• `--horas 5` `--dias 10` - Cualquier período\n"
+        "• `--tema mi proyecto favorito` - Cualquier palabra\n\n"
+        
+        "� **Filtros fijos (opciones predefinidas):**\n"
+        "• `--personalidad casual/sarcastico/normal/dramatico`\n"
+        "• `--longitud corto/medio/largo`\n\n"
+        
+        "🧠 **Powered by:** OpenAI GPT-4o-mini\n"
+        "💡 *Nota:* Solo recuerdo mensajes enviados después de estar activo."
     )
 
 async def test_models(update: Update, context: ContextTypes.DEFAULT_TYPE):
