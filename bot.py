@@ -79,8 +79,11 @@ def resumir_con_openai(mensajes, personalidad="sarcastico"):
             
         # Preparar mensajes para el chat
         if isinstance(mensajes[0], dict):
-            # Si son objetos con metadata
-            texto_conversacion = "\n".join([f"[{msg['timestamp'].strftime('%H:%M')}] {msg['user']}: {msg['text']}" for msg in mensajes[-30:]])
+            # Si son objetos con metadata, incluir mensajes del bot para mantener contexto
+            texto_conversacion = "\n".join([
+                f"[{msg['timestamp'].strftime('%H:%M')}] {msg['user']}: {msg['text']}" 
+                for msg in mensajes[-30:]
+            ])
         else:
             # Si son solo strings
             texto_conversacion = "\n".join(mensajes[-30:])
@@ -173,6 +176,128 @@ def contar_palabras_totales(mensajes):
         total += len(texto.split())
     return total
 
+async def almacenar_respuesta_bot(chat_id, texto, context):
+    """
+    Almacena las respuestas del bot para mantener el contexto completo
+    """
+    if chat_id not in chat_messages:
+        chat_messages[chat_id] = []
+    
+    # Crear objeto mensaje del bot con metadata
+    bot_info = await context.bot.get_me()
+    mensaje_bot = {
+        'text': texto,
+        'timestamp': datetime.now(),
+        'user': bot_info.first_name or "Bot",
+        'user_id': bot_info.id,
+        'message_id': 0,  # Los mensajes del bot no tienen ID real aquí
+        'is_bot': True
+    }
+    
+    chat_messages[chat_id].append(mensaje_bot)
+    
+    # Verificar límites después de agregar respuesta del bot
+    total_palabras = contar_palabras_totales(chat_messages[chat_id])
+    if total_palabras > MAX_WORDS_PER_ANALYSIS:
+        while total_palabras > MAX_WORDS_PER_ANALYSIS and len(chat_messages[chat_id]) > 10:
+            chat_messages[chat_id].pop(0)
+            total_palabras = contar_palabras_totales(chat_messages[chat_id])
+    
+    logger.debug(f"Respuesta del bot almacenada en chat {chat_id}")
+
+async def enviar_y_almacenar(update, context, mensaje):
+    """
+    Función helper para enviar mensaje y almacenarlo automáticamente
+    """
+    chat_id = update.effective_chat.id
+    await update.effective_chat.send_message(mensaje)
+    await almacenar_respuesta_bot(chat_id, mensaje, context)
+
+async def show_filter_guide(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Mostrar guía detallada de filtros con ejemplos prácticos"""
+    guia_msg = (
+        "🔍 **Guía Completa de Filtros** (para usuarios curiosos)\n\n"
+        
+        "⏰ **FILTROS DE TIEMPO**\n"
+        "Buscan mensajes en un período específico:\n\n"
+        
+        "📌 **Por horas:**\n"
+        "• `/resumen --horas 1` → Última hora\n"
+        "• `/resumen --horas 4` → Últimas 4 horas\n"
+        "• `/resumen --horas 12` → Últimas 12 horas\n\n"
+        
+        "📌 **Por días:**\n"
+        "• `/resumen --dias 1` → Último día completo\n"
+        "• `/resumen --dias 3` → Últimos 3 días\n"
+        "• `/resumen --dias 7` → Última semana\n\n"
+        
+        "🎯 **FILTROS DE TEMA**\n"
+        "Buscan mensajes que contengan palabras específicas:\n\n"
+        
+        "📌 **Una palabra:**\n"
+        "• `/resumen --tema python` → Solo mensajes sobre Python\n"
+        "• `/resumen --tema trabajo` → Solo sobre trabajo\n"
+        "• `/resumen --tema error` → Solo sobre errores\n\n"
+        
+        "📌 **Múltiples palabras:**\n"
+        "• `/resumen --tema python bot` → Python O bot\n"
+        "• `/resumen --tema trabajo proyecto meeting` → Cualquiera de estas\n"
+        "• `/resumen --tema error bug problema` → Problemas técnicos\n\n"
+        
+        "🎭 **FILTROS DE PERSONALIDAD**\n"
+        "Cambian el estilo del resumen:\n\n"
+        
+        "📌 **Estilos disponibles:**\n"
+        "• `--personalidad casual` → Amigable y equilibrado (defecto)\n"
+        "• `--personalidad sarcastico` → Divertido con ironía\n"
+        "• `--personalidad normal` → Serio y profesional\n"
+        "• `--personalidad dramatico` → Estilo telenovela\n\n"
+    )
+    
+    await enviar_y_almacenar(update, context, guia_msg)
+    
+    ejemplos_msg = (
+        "🚀 **COMBINACIONES AVANZADAS**\n"
+        "Combina filtros para resultados súper específicos:\n\n"
+        
+        "📌 **Trabajo reciente:**\n"
+        "• `/resumen --horas 8 --tema trabajo proyecto`\n"
+        "• `/resumen --dias 1 --tema meeting reunion --personalidad normal`\n\n"
+        
+        "📌 **Problemas técnicos:**\n"
+        "• `/resumen --tema error bug problema --personalidad casual`\n"
+        "• `/resumen --horas 12 --tema codigo python --personalidad sarcastico`\n\n"
+        
+        "📌 **Conversaciones específicas:**\n"
+        "• `/resumen --dias 2 --tema amor relacion --personalidad dramatico`\n"
+        "• `/resumen --horas 6 --tema comida pizza --personalidad casual`\n\n"
+        
+        "💡 **TIPS IMPORTANTES:**\n"
+        "• Los filtros de tiempo buscan CUÁNDO se enviaron los mensajes\n"
+        "• Los filtros de tema buscan CONTENIDO de los mensajes\n"
+        "• Se pueden combinar todos los filtros juntos\n"
+        "• Si no encuentra nada, te lo dirá claramente\n"
+        "• Los filtros NO distinguen mayúsculas/minúsculas\n\n"
+        
+        "🎯 **ORDEN DE PARÁMETROS:**\n"
+        "No importa el orden, estos son equivalentes:\n"
+        "• `/resumen --horas 2 --tema python --personalidad casual`\n"
+        "• `/resumen --personalidad casual --tema python --horas 2`\n"
+        "• `/resumen --tema python --personalidad casual --horas 2`\n\n"
+        
+        "🔥 **ATAJOS RÁPIDOS:**\n"
+        "• `-h` en lugar de `--horas`\n"
+        "• `-d` en lugar de `--dias`\n"
+        "• `-t` en lugar de `--tema`\n"
+        "• `-p` en lugar de `--personalidad`\n\n"
+        
+        "**Ejemplo:** `/resumen -h 4 -t trabajo -p sarcastico`\n\n"
+        
+        "*Comentario final:* Ahora ya no tienes excusa para no saber usar los filtros. ¡A experimentar! 🧪"
+    )
+    
+    await enviar_y_almacenar(update, context, ejemplos_msg)
+
 
 
 
@@ -194,7 +319,8 @@ async def almacenar_mensaje(update: Update, context: ContextTypes.DEFAULT_TYPE):
             'timestamp': datetime.now(),
             'user': update.effective_user.first_name or update.effective_user.username or "Anónimo",
             'user_id': update.effective_user.id,
-            'message_id': update.message.message_id
+            'message_id': update.message.message_id,
+            'is_bot': update.effective_user.is_bot if update.effective_user else False
         }
             
         chat_messages[chat_id].append(mensaje_obj)
@@ -230,14 +356,14 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 horas = int(args[i + 1])
                 i += 2
             except ValueError:
-                await update.effective_chat.send_message("🙄 *Suspiro...* ¿En serio? El número de horas debe ser un número entero. ¿Necesitas clases de matemáticas?")
+                await enviar_y_almacenar(update, context, "🙄 *Suspiro...* ¿En serio? El número de horas debe ser un número entero. ¿Necesitas clases de matemáticas?\n\n💡 **Ejemplo correcto:** `/resumen --horas 2`")
                 return
         elif arg in ['--dias', '-d'] and i + 1 < len(args):
             try:
                 dias = int(args[i + 1])
                 i += 2
             except ValueError:
-                await update.effective_chat.send_message("😒 Ay, por favor... Los días también son números enteros. Sorprendente, ¿verdad?")
+                await enviar_y_almacenar(update, context, "😒 Ay, por favor... Los días también son números enteros. Sorprendente, ¿verdad?\n\n💡 **Ejemplo correcto:** `/resumen --dias 3`")
                 return
         elif arg in ['--tema', '-t'] and i + 1 < len(args):
             # Recoger todas las palabras del tema hasta el siguiente parámetro
@@ -256,7 +382,7 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
     logger.info(f"Resumen solicitado - Chat: {chat_id}, Mensajes: {len(mensajes)}, Horas: {horas}, Días: {dias}, Tema: {tema_palabras}, Personalidad: {personalidad}")
 
     if not mensajes:
-        await update.effective_chat.send_message(
+        await enviar_y_almacenar(update, context,
             "🤷‍♂️ *Oh, vaya sorpresa...* No hay mensajes que resumir.\n\n"
             "💡 **Protip para genios:** El bot solo resume mensajes enviados después de estar activo.\n"
             "Escribe algo interesante (si es posible) y luego usa `/resumen` nuevamente.\n\n"
@@ -265,7 +391,8 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "`/resumen --dias 1` - Último día\n"
             "`/resumen --tema python bot` - Solo mensajes sobre Python y bot\n"
             "`/resumen --personalidad casual` - Relajado pero útil\n"
-            "`/resumen --personalidad normal` - Sin sarcasmo (aburrido)"
+            "`/resumen --personalidad normal` - Sin sarcasmo (aburrido)\n\n"
+            "💡 **¿No sabes usar los filtros?** Usa `/filtros` para ver la guía completa con ejemplos."
         )
         return
 
@@ -277,7 +404,7 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
         mensajes_filtrados = filtrar_mensajes_por_periodo(mensajes_filtrados, horas, dias)
         if not mensajes_filtrados:
             periodo = f"{horas} horas" if horas else f"{dias} días"
-            await update.effective_chat.send_message(
+            await enviar_y_almacenar(update, context,
                 f"🕰️ *Qué lástima...* No hay mensajes en las últimas {periodo}.\n\n"
                 "¿Tal vez deberías escribir algo de vez en cuando? 🤔"
             )
@@ -288,9 +415,10 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
         mensajes_filtrados = filtrar_mensajes_por_tema(mensajes_filtrados, tema_palabras)
         if not mensajes_filtrados:
             tema_str = ', '.join(tema_palabras)
-            await update.effective_chat.send_message(
+            await enviar_y_almacenar(update, context,
                 f"🔍 *Búsqueda infructuosa...* No encontré mensajes sobre '{tema_str}'.\n\n"
-                "💡 Tal vez deberías hablar de temas más interesantes... o escribir correctamente. 🤷‍♂️"
+                "💡 Tal vez deberías hablar de temas más interesantes... o escribir correctamente. 🤷‍♂️\n\n"
+                "💡 **¿No sabes usar los filtros?** Usa `/filtros` para ver ejemplos."
             )
             return
 
@@ -306,7 +434,7 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             stats_msg += f", últimos {dias}d"
         if tema_palabras:
             stats_msg += f", tema: {', '.join(tema_palabras)}"
-        await update.effective_chat.send_message(stats_msg)
+        await enviar_y_almacenar(update, context, stats_msg)
 
     # Intentar con OpenAI
     if openai_available:
@@ -317,7 +445,7 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             resumen = resumir_con_openai(mensajes_filtrados, personalidad)
             
             if resumen:
-                await update.effective_chat.send_message(f"📝 *Resumen del chat (OpenAI GPT-4o-mini):*\n\n{resumen}")
+                await enviar_y_almacenar(update, context, f"📝 *Resumen del chat (OpenAI GPT-4o-mini):*\n\n{resumen}")
                 logger.info("Resumen generado con OpenAI exitosamente")
                 return
             else:
@@ -364,15 +492,15 @@ async def clear_cache(update: Update, context: ContextTypes.DEFAULT_TYPE):
         total_palabras = contar_palabras_totales(chat_messages[chat_id])
         del chat_messages[chat_id]
         
-        await update.effective_chat.send_message(
+        await enviar_y_almacenar(update, context,
             f"🗑️ **Caché limpiado exitosamente**\n\n"
             f"📊 Se eliminaron {count} mensajes ({total_palabras} palabras)\n"
             f"💡 El bot empezará a recordar mensajes nuevos desde ahora.\n\n"
-            f"*Comentario sarcástico:* Borrar el pasado no resuelve todos los problemas, pero es un buen comienzo. 🤷‍♂️"
+            f"💬 Borrar el pasado no resuelve todos los problemas, pero es un buen comienzo. 🤷‍♂️"
         )
         logger.info(f"Caché limpiado para chat {chat_id}: {count} mensajes eliminados")
     else:
-        await update.effective_chat.send_message(
+        await enviar_y_almacenar(update, context,
             "🤷‍♂️ **No hay nada que limpiar**\n\n"
             "El caché ya está vacío. ¿Intentas limpiar algo que no existe? Qué filosófico... 🧐"
         )
@@ -473,7 +601,8 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/stats` - Estadísticas detalladas del chat\n"
         "• `/clear` - Limpiar caché de mensajes\n"
         "• `/test` - Probar conexión OpenAI\n"
-        "• `/status` - Ver mensajes almacenados\n\n"
+        "• `/status` - Ver mensajes almacenados\n"
+        "• `/filtros` - Guía completa de filtros con ejemplos\n\n"
         
         "🎯 **Combinaciones útiles:**\n"
         "• `/resumen --horas 4 --tema trabajo` - Últimas 4h sobre trabajo\n"
@@ -527,10 +656,11 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/clear` - Limpiar memoria\n\n"
         "🎯 **Filtros avanzados:**\n"
         "• `/resumen --horas 2` - Solo últimas 2 horas\n"
-        "• `/resumen --tema python` - Solo mensajes sobre Python\n\n"
+        "• `/resumen --tema python` - Solo mensajes sobre Python\n"
+        "• `/filtros` - Ver guía completa con ejemplos\n\n"
         "🧠 **Powered by:** OpenAI GPT-4o-mini (con tus créditos)\n\n"
         "💡 *Nota:* Solo recuerdo mensajes enviados después de estar activo.\n"
-        "*Comentario sarcástico opcional incluido sin costo extra.* 😏"
+        # "*Comentario sarcástico opcional incluido sin costo extra.* 😏"
     )
 
 async def test_models(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -633,8 +763,9 @@ def main():
     app.add_handler(CommandHandler("clear", clear_cache))  # Limpiar caché
     app.add_handler(CommandHandler("help", show_help))    # Ayuda completa
     app.add_handler(CommandHandler("test", test_models))  # Probar modelos
+    app.add_handler(CommandHandler("filtros", show_filter_guide))  # Guía de filtros
     
-    # Capturar mensajes de texto (excluyendo comandos)
+    # Capturar mensajes de texto (excluyendo comandos) - incluye mensajes del bot
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, almacenar_mensaje))
 
     logger.info("🤖 Bot de resúmenes con personalidad iniciado")
