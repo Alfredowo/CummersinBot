@@ -69,7 +69,7 @@ chat_messages = {}
 MAX_MESSAGES_PER_CHAT = 100  # Límite aumentado
 MAX_WORDS_PER_ANALYSIS = 5000  # Límite de palabras para análisis
 
-def resumir_con_openai(mensajes, personalidad="sarcastico", longitud="medio"):
+def resumir_con_openai(mensajes, personalidad="normal", longitud="corto"):
     """
     Función principal usando OpenAI GPT con sistema de ponderación
     """
@@ -144,8 +144,8 @@ def resumir_con_openai(mensajes, personalidad="sarcastico", longitud="medio"):
             }
         }
         
-        config_longitud = longitudes.get(longitud, longitudes["medio"])
-        system_prompt = personalidades.get(personalidad, personalidades["sarcastico"])
+        config_longitud = longitudes.get(longitud, longitudes["corto"])
+        system_prompt = personalidades.get(personalidad, personalidades["normal"])
         system_prompt += f" {config_longitud['instruccion']}"
         
         # Agregar instrucciones sobre ponderación
@@ -563,8 +563,8 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
     horas = None
     dias = None
     tema_palabras = []
-    personalidad = "casual"  # Por defecto más balanceado
-    longitud = "medio"  # Por defecto equilibrado para no abrumar
+    personalidad = "normal"  # Por defecto profesional
+    longitud = "corto"  # Por defecto conciso
     
     # Procesar argumentos
     i = 0
@@ -740,7 +740,7 @@ async def show_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "📊 **Estadísticas del chat**\n\n"
             "❌ No hay datos para mostrar.\n"
             "💡 Envía algunos mensajes para generar estadísticas interesantes.\n\n"
-            "*Nota sarcástica:* Es difícil hacer estadísticas de la nada... 📈📉"
+            "💬 Es difícil hacer estadísticas de la nada... 📈📉"
         )
         return
     
@@ -810,7 +810,7 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         "📝 **Comandos básicos:**\n"
         "• `/start` - Mensaje de bienvenida\n"
-        "• `/resumen` - Resumen básico (casual medio por defecto)\n"
+        "• `/resumen` - Resumen básico (normal corto por defecto)\n"
         "• `/analizar tu pregunta` - Análisis personalizado con IA 🆕\n"
         "• `/help` - Esta ayuda que estás leyendo\n"
         "• `/filtros` - Guía completa de filtros con ejemplos\n\n"
@@ -872,7 +872,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"¡Hola! Soy tu bot de resúmenes con IA avanzada 🤖✨\n\n"
         f"📊 *Estado actual:* {estado_ia}{stats_texto}\n\n"
         "📝 **Comandos principales:**\n"
-        "• `/resumen` - Resumen inteligente (casual medio por defecto)\n"
+        "• `/resumen` - Resumen inteligente (normal corto por defecto)\n"
         "• `/analizar tu pregunta` - Análisis personalizado con IA 🆕\n"
         "• `/help` - Manual completo\n"
         "• `/filtros` - Guía de filtros\n\n"
@@ -1002,7 +1002,8 @@ def main():
 
     logger.info("🤖 Bot de resúmenes con personalidad iniciado")
     logger.info(f"📊 Límites: {MAX_MESSAGES_PER_CHAT} mensajes, {MAX_WORDS_PER_ANALYSIS:,} palabras")
-    logger.info("🎭 Personalidad por defecto: Casual")
+    logger.info("🎭 Personalidad por defecto: Normal")
+    logger.info("📏 Longitud por defecto: Corto")
     logger.info("🧠 Sistema de ponderación activado: mensajes de usuarios tienen prioridad")
     logger.info("🆕 Nueva funcionalidad: Análisis personalizado con prompts")
     print("Bot corriendo con análisis personalizado...")
