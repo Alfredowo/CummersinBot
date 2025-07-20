@@ -69,7 +69,7 @@ chat_messages = {}
 MAX_MESSAGES_PER_CHAT = 100  # Límite aumentado
 MAX_WORDS_PER_ANALYSIS = 5000  # Límite de palabras para análisis
 
-def resumir_con_openai(mensajes, personalidad="sarcastico"):
+def resumir_con_openai(mensajes, personalidad="sarcastico", longitud="medio"):
     """
     Función principal usando OpenAI GPT
     """
@@ -104,7 +104,25 @@ def resumir_con_openai(mensajes, personalidad="sarcastico"):
                         "Exagera los eventos y añade suspense a los resúmenes."
         }
         
+        # Configuraciones de longitud
+        longitudes = {
+            "corto": {
+                "max_tokens": 200,
+                "instruccion": "Haz un resumen muy breve y conciso, máximo 3-4 oraciones. Ve directo al grano."
+            },
+            "medio": {
+                "max_tokens": 350,
+                "instruccion": "Haz un resumen equilibrado que capture los puntos principales sin ser demasiado extenso."
+            },
+            "largo": {
+                "max_tokens": 600,
+                "instruccion": "Haz un resumen detallado que cubra todos los temas importantes y proporcione contexto completo."
+            }
+        }
+        
+        config_longitud = longitudes.get(longitud, longitudes["medio"])
         system_prompt = personalidades.get(personalidad, personalidades["sarcastico"])
+        system_prompt += f" {config_longitud['instruccion']}"
         
         response = client.chat.completions.create(
             model="gpt-4o-mini",  # Modelo económico pero muy bueno
@@ -119,7 +137,7 @@ def resumir_con_openai(mensajes, personalidad="sarcastico"):
                 }
             ],
             temperature=0.7,  # Más creatividad para el sarcasmo
-            max_tokens=500,
+            max_tokens=config_longitud["max_tokens"],
         )
         
         resumen = response.choices[0].message.content.strip()
@@ -223,24 +241,17 @@ async def show_filter_guide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         "📌 **Por horas:**\n"
         "• `/resumen --horas 1` → Última hora\n"
-        "• `/resumen --horas 4` → Últimas 4 horas\n"
         "• `/resumen --horas 12` → Últimas 12 horas\n\n"
         
         "📌 **Por días:**\n"
         "• `/resumen --dias 1` → Último día completo\n"
-        "• `/resumen --dias 3` → Últimos 3 días\n"
         "• `/resumen --dias 7` → Última semana\n\n"
         
         "🎯 **FILTROS DE TEMA**\n"
         "Buscan mensajes que contengan palabras específicas:\n\n"
         
-        "📌 **Una palabra:**\n"
         "• `/resumen --tema python` → Solo mensajes sobre Python\n"
         "• `/resumen --tema trabajo` → Solo sobre trabajo\n"
-        "• `/resumen --tema error` → Solo sobre errores\n\n"
-        
-        "📌 **Múltiples palabras:**\n"
-        "• `/resumen --tema python bot` → Python O bot\n"
         "• `/resumen --tema trabajo proyecto meeting` → Cualquiera de estas\n"
         "• `/resumen --tema error bug problema` → Problemas técnicos\n\n"
         
@@ -252,6 +263,14 @@ async def show_filter_guide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `--personalidad sarcastico` → Divertido con ironía\n"
         "• `--personalidad normal` → Serio y profesional\n"
         "• `--personalidad dramatico` → Estilo telenovela\n\n"
+        
+        "📏 **FILTROS DE LONGITUD**\n"
+        "Controlan qué tan extenso es el resumen:\n\n"
+        
+        "📌 **Longitudes disponibles:**\n"
+        "• `--longitud corto` → Breve y directo (3-4 oraciones)\n"
+        "• `--longitud medio` → Equilibrado y completo (defecto)\n"
+        "• `--longitud largo` → Detallado con contexto completo\n\n"
     )
     
     await enviar_y_almacenar(update, context, guia_msg)
@@ -272,6 +291,11 @@ async def show_filter_guide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/resumen --dias 2 --tema amor relacion --personalidad dramatico`\n"
         "• `/resumen --horas 6 --tema comida pizza --personalidad casual`\n\n"
         
+        "📌 **Control de longitud:**\n"
+        "• `/resumen --longitud corto` → Resumen rápido\n"
+        "• `/resumen --tema trabajo --longitud largo` → Análisis detallado\n"
+        "• `/resumen --horas 4 --longitud medio --personalidad casual` → Completo\n\n"
+        
         "💡 **TIPS IMPORTANTES:**\n"
         "• Los filtros de tiempo buscan CUÁNDO se enviaron los mensajes\n"
         "• Los filtros de tema buscan CONTENIDO de los mensajes\n"
@@ -289,11 +313,12 @@ async def show_filter_guide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `-h` en lugar de `--horas`\n"
         "• `-d` en lugar de `--dias`\n"
         "• `-t` en lugar de `--tema`\n"
-        "• `-p` en lugar de `--personalidad`\n\n"
+        "• `-p` en lugar de `--personalidad`\n"
+        "• `-l` en lugar de `--longitud`\n\n"
         
-        "**Ejemplo:** `/resumen -h 4 -t trabajo -p sarcastico`\n\n"
+        "**Ejemplo:** `/resumen -h 4 -t trabajo -p sarcastico -l corto`\n\n"
         
-        "*Comentario final:* Ahora ya no tienes excusa para no saber usar los filtros. ¡A experimentar! 🧪"
+        "💬 Ahora ya no tienes excusa para no saber usar los filtros. ¡A experimentar! 🧪"
     )
     
     await enviar_y_almacenar(update, context, ejemplos_msg)
@@ -346,6 +371,7 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
     dias = None
     tema_palabras = []
     personalidad = "casual"  # Por defecto más balanceado
+    longitud = "medio"  # Por defecto equilibrado para no abrumar
     
     # Procesar argumentos
     i = 0
@@ -376,10 +402,15 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if personalidad not in ['sarcastico', 'casual', 'normal', 'dramatico']:
                 personalidad = 'casual'
             i += 2
+        elif arg in ['--longitud', '-l'] and i + 1 < len(args):
+            longitud = args[i + 1].lower()
+            if longitud not in ['corto', 'medio', 'largo']:
+                longitud = 'medio'
+            i += 2
         else:
             i += 1
 
-    logger.info(f"Resumen solicitado - Chat: {chat_id}, Mensajes: {len(mensajes)}, Horas: {horas}, Días: {dias}, Tema: {tema_palabras}, Personalidad: {personalidad}")
+    logger.info(f"Resumen solicitado - Chat: {chat_id}, Mensajes: {len(mensajes)}, Horas: {horas}, Días: {dias}, Tema: {tema_palabras}, Personalidad: {personalidad}, Longitud: {longitud}")
 
     if not mensajes:
         await enviar_y_almacenar(update, context,
@@ -391,7 +422,8 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "`/resumen --dias 1` - Último día\n"
             "`/resumen --tema python bot` - Solo mensajes sobre Python y bot\n"
             "`/resumen --personalidad casual` - Relajado pero útil\n"
-            "`/resumen --personalidad normal` - Sin sarcasmo (aburrido)\n\n"
+            "`/resumen --personalidad normal` - Sin sarcasmo (aburrido)\n"
+            "`/resumen --longitud corto` - Resumen breve y directo\n\n"
             "💡 **¿No sabes usar los filtros?** Usa `/filtros` para ver la guía completa con ejemplos."
         )
         return
@@ -426,7 +458,7 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
     total_palabras = contar_palabras_totales(mensajes_filtrados)
     
     # Mostrar estadísticas si se aplicaron filtros
-    if len(mensajes_filtrados) != len(mensajes):
+    if len(mensajes_filtrados) != len(mensajes) or longitud != "medio" or personalidad != "casual":
         stats_msg = f"📊 **Filtros aplicados:** {len(mensajes_filtrados)}/{len(mensajes)} mensajes, ~{total_palabras} palabras"
         if horas:
             stats_msg += f", últimas {horas}h"
@@ -434,6 +466,10 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             stats_msg += f", últimos {dias}d"
         if tema_palabras:
             stats_msg += f", tema: {', '.join(tema_palabras)}"
+        if personalidad != "casual":
+            stats_msg += f", estilo: {personalidad}"
+        if longitud != "medio":
+            stats_msg += f", longitud: {longitud}"
         await enviar_y_almacenar(update, context, stats_msg)
 
     # Intentar con OpenAI
@@ -442,7 +478,7 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             logger.info(f"Intentando con OpenAI: {len(mensajes_filtrados[-30:])} mensajes")
             await update.effective_chat.send_message("🔄 Generando resumen con OpenAI GPT-4o-mini...")
             
-            resumen = resumir_con_openai(mensajes_filtrados, personalidad)
+            resumen = resumir_con_openai(mensajes_filtrados, personalidad, longitud)
             
             if resumen:
                 await enviar_y_almacenar(update, context, f"📝 *Resumen del chat (OpenAI GPT-4o-mini):*\n\n{resumen}")
@@ -595,7 +631,9 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/resumen --personalidad sarcastico` - Con sarcasmo divertido\n"
         "• `/resumen --personalidad casual` - Relajado pero útil\n"
         "• `/resumen --personalidad normal` - Sin sarcasmo (aburrido)\n"
-        "• `/resumen --personalidad dramatico` - Estilo telenovela\n\n"
+        "• `/resumen --personalidad dramatico` - Estilo telenovela\n"
+        "• `/resumen --longitud corto` - Resumen breve y directo\n"
+        "• `/resumen --longitud largo` - Análisis detallado completo\n\n"
         
         "📊 **Gestión:**\n"
         "• `/stats` - Estadísticas detalladas del chat\n"
@@ -607,7 +645,9 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "🎯 **Combinaciones útiles:**\n"
         "• `/resumen --horas 4 --tema trabajo` - Últimas 4h sobre trabajo\n"
         "• `/resumen --dias 2 --personalidad casual` - Relajado de 2 días\n"
-        "• `/resumen --personalidad dramatico --tema amor` - Drama romántico\n\n"
+        "• `/resumen --personalidad dramatico --tema amor` - Drama romántico\n"
+        "• `/resumen --longitud corto --tema error` - Problemas resumidos\n"
+        "• `/resumen --longitud largo --personalidad normal` - Análisis completo\n\n"
         
         "⚙️ **Límites técnicos:**\n"
         f"• Máximo mensajes: {MAX_MESSAGES_PER_CHAT}\n"
@@ -648,9 +688,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"¡Hola! Soy tu bot de resúmenes con personalidad 🤖✨\n\n"
         f"📊 *Estado actual:* {estado_ia}{stats_texto}\n\n"
         "📝 **Comandos rápidos:**\n"
-        "• `/resumen` - Resumen casual (equilibrado)\n"
+        "• `/resumen` - Resumen casual medio (equilibrado por defecto)\n"
         "• `/resumen --personalidad sarcastico` - Divertido con sarcasmo\n"
         "• `/resumen --personalidad normal` - Resumen serio (aburrido)\n"
+        "• `/resumen --longitud corto` - Resumen breve y directo\n"
         "• `/help` - Manual completo con todos los trucos\n"
         "• `/stats` - Estadísticas detalladas del chat\n"
         "• `/clear` - Limpiar memoria\n\n"
@@ -679,7 +720,7 @@ async def test_models(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Probar OpenAI si está disponible
     if openai_available:
         await update.effective_chat.send_message("🔄 Probando OpenAI GPT-4o-mini...")
-        resumen_openai = resumir_con_openai(mensajes, "sarcastico")
+        resumen_openai = resumir_con_openai(mensajes, "sarcastico", "medio")
         
         if resumen_openai:
             await update.effective_chat.send_message(f"🤖 **OpenAI GPT-4o-mini:**\n{resumen_openai}")
