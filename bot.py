@@ -1,9 +1,6 @@
 import os
 import logging
-import requests
-import json
 from datetime import datetime, timedelta
-import re
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, ContextTypes, filters
 from openai import OpenAI
@@ -20,10 +17,6 @@ logger.setLevel(logging.INFO)
 # Cargar claves
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-AZURE_OPENAI_KEY = os.getenv("AZURE_OPENAI_KEY")  # Azure OpenAI
-AZURE_OPENAI_ENDPOINT = os.getenv("AZURE_OPENAI_ENDPOINT")  # Tu endpoint de Azure
-GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")  # Token de GitHub para Models API
-HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY")  # Opcional, para más límites
 
 # DEBUG: Mostrar el valor crudo antes de limpiar (solo si existe)
 if OPENAI_API_KEY:
@@ -56,25 +49,9 @@ logger.info(f"API Key configurada: {OPENAI_API_KEY[:12]}...{OPENAI_API_KEY[-4:]}
 
 # Inicializar cliente de OpenAI
 openai_available = False
-azure_available = False
-github_available = False
 client = None
 
-# Probar GitHub Models API primero (gratuito y excelente)
-if GITHUB_TOKEN:
-    try:
-        # Verificar que el token funcione con una request simple
-        headers = {
-            "Authorization": f"Bearer {GITHUB_TOKEN}",
-            "Content-Type": "application/json"
-        }
-        # Test básico - no hacer request real aquí, solo marcar como disponible
-        github_available = True
-        logger.info("GitHub Models API disponible (gratuito, excelente calidad)")
-    except Exception as e:
-        logger.warning(f"GitHub Models API no disponible: {e}")
-
-# Probar OpenAI regular (después de limpiar la API key)
+# Probar OpenAI (después de limpiar la API key)
 if OPENAI_API_KEY and OPENAI_API_KEY != "demo-key" and OPENAI_API_KEY.startswith("sk-"):
     try:
         client = OpenAI(api_key=OPENAI_API_KEY)
@@ -83,44 +60,23 @@ if OPENAI_API_KEY and OPENAI_API_KEY != "demo-key" and OPENAI_API_KEY.startswith
     except Exception as e:
         logger.warning(f"No se pudo inicializar OpenAI: {e}")
 
-# Probar Azure OpenAI como respaldo
-if not openai_available and AZURE_OPENAI_KEY and AZURE_OPENAI_ENDPOINT:
-    try:
-        from openai import AzureOpenAI
-        client = AzureOpenAI(
-            api_key=AZURE_OPENAI_KEY,
-            api_version="2024-02-15-preview",
-            azure_endpoint=AZURE_OPENAI_ENDPOINT
-        )
-        azure_available = True
-        logger.info("Cliente Azure OpenAI inicializado correctamente")
-    except Exception as e:
-        logger.warning(f"No se pudo inicializar Azure OpenAI: {e}")
-
-# Si no hay ninguno disponible
-if not github_available and not azure_available and not openai_available:
-    logger.info("Usando solo modelos gratuitos")
+# Si no hay OpenAI disponible
+if not openai_available:
+    logger.warning("OpenAI no disponible - solo análisis local funcionará")
 
 # Almacenar mensajes en memoria con metadata
 chat_messages = {}
 MAX_MESSAGES_PER_CHAT = 100  # Límite aumentado
 MAX_WORDS_PER_ANALYSIS = 5000  # Límite de palabras para análisis
 
-def resumir_con_github_models(mensajes, personalidad="sarcastico"):
+def resumir_con_openai(mensajes, personalidad="sarcastico"):
     """
-    Función usando GitHub Models API (gratuita en beta)
-    Acceso preferencial para usuarios de GitHub Copilot
+    Función principal usando OpenAI GPT
     """
     try:
-        if not GITHUB_TOKEN:
+        if not openai_available or not client:
             return None
             
-        url = "https://models.inference.ai.azure.com/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {GITHUB_TOKEN}",
-            "Content-Type": "application/json"
-        }
-        
         # Preparar mensajes para el chat
         if isinstance(mensajes[0], dict):
             # Si son objetos con metadata
@@ -131,7 +87,7 @@ def resumir_con_github_models(mensajes, personalidad="sarcastico"):
         
         # Personalidades disponibles
         personalidades = {
-            "sarcastico": "Eres un asistente sarcastico y cínico especializado en resumir conversaciones de Telegram. "
+            "sarcastico": "Eres un asistente sarcástico y cínico especializado en resumir conversaciones de Telegram. "
                          "Usa humor mordaz, ironía sutil y comentarios sarcásticos cuando sea apropiado. "
                          "Proporciona resúmenes informativos pero con un toque de sarcasmo inteligente. "
                          "No seas cruel, solo ingeniosamente sarcástico.",
@@ -143,9 +99,9 @@ def resumir_con_github_models(mensajes, personalidad="sarcastico"):
         
         system_prompt = personalidades.get(personalidad, personalidades["sarcastico"])
         
-        data = {
-            "model": "gpt-4o-mini",  # Modelo gratuito y muy bueno
-            "messages": [
+        response = client.chat.completions.create(
+            model="gpt-4o-mini",  # Modelo económico pero muy bueno
+            messages=[
                 {
                     "role": "system", 
                     "content": system_prompt
@@ -155,30 +111,16 @@ def resumir_con_github_models(mensajes, personalidad="sarcastico"):
                     "content": f"Resume esta conversación de Telegram con tu estilo característico:\n\n{texto_conversacion}"
                 }
             ],
-            "temperature": 0.7,  # Más creatividad para el sarcasmo
-            "max_tokens": 500,
-            "top_p": 0.9
-        }
+            temperature=0.7,  # Más creatividad para el sarcasmo
+            max_tokens=500,
+        )
         
-        response = requests.post(url, headers=headers, json=data, timeout=30)
-        
-        if response.status_code == 200:
-            result = response.json()
-            resumen = result["choices"][0]["message"]["content"].strip()
-            logger.info("Resumen generado exitosamente con GitHub Models API")
-            return resumen
-        elif response.status_code == 401:
-            logger.warning("Token de GitHub inválido o sin permisos")
-            return None
-        elif response.status_code == 429:
-            logger.warning("Límite de GitHub Models API alcanzado")
-            return None
-        else:
-            logger.warning(f"Error {response.status_code} en GitHub Models API")
-            return None
+        resumen = response.choices[0].message.content.strip()
+        logger.info("Resumen generado exitosamente con OpenAI")
+        return resumen
             
     except Exception as e:
-        logger.exception("Error al usar GitHub Models API")
+        logger.exception("Error al usar OpenAI")
         return None
 
 def filtrar_mensajes_por_periodo(mensajes, horas=None, dias=None):
@@ -227,94 +169,6 @@ def contar_palabras_totales(mensajes):
         total += len(texto.split())
     return total
 
-def resumir_con_huggingface(mensajes):
-    """
-    Función de respaldo usando Hugging Face Inference API (gratuita)
-    """
-    try:
-        # Probar diferentes modelos según disponibilidad
-        modelos = [
-            "facebook/bart-large-cnn",  # Mejor para resúmenes
-            "microsoft/DialoGPT-large",  # Mejor que medium
-            "google/flan-t5-large",      # Muy bueno para resúmenes
-            "microsoft/DialoGPT-medium"  # Respaldo
-        ]
-        
-        headers = {}
-        if HUGGINGFACE_API_KEY:
-            headers["Authorization"] = f"Bearer {HUGGINGFACE_API_KEY}"
-            logger.info("Usando Hugging Face con API key (límites altos)")
-        else:
-            logger.info("Usando Hugging Face sin API key (límites básicos)")
-        
-        # Preparar el prompt mejorado
-        texto_completo = "\n".join(mensajes[-25:])  # Más mensajes para mejor contexto
-        
-        # Intentar con cada modelo
-        for i, modelo in enumerate(modelos):
-            try:
-                api_url = f"https://api-inference.huggingface.co/models/{modelo}"
-                
-                if "bart" in modelo or "flan" in modelo:
-                    # Para modelos de resumen específicos
-                    prompt = f"Summarize this Telegram chat conversation in Spanish:\n\n{texto_completo}"
-                    payload = {
-                        "inputs": prompt,
-                        "parameters": {
-                            "max_length": 250,
-                            "min_length": 50,
-                            "do_sample": False,
-                            "early_stopping": True
-                        }
-                    }
-                else:
-                    # Para modelos conversacionales
-                    prompt = f"Resume de manera clara y concisa esta conversación de Telegram:\n{texto_completo}\n\nResumen:"
-                    payload = {
-                        "inputs": prompt,
-                        "parameters": {
-                            "max_length": 250,
-                            "temperature": 0.3,  # Menos creatividad, más precisión
-                            "do_sample": True,
-                            "top_p": 0.9
-                        }
-                    }
-                
-                response = requests.post(api_url, headers=headers, json=payload, timeout=45)
-                
-                if response.status_code == 200:
-                    result = response.json()
-                    
-                    if isinstance(result, list) and len(result) > 0:
-                        resumen = result[0].get("generated_text", "")
-                        if "bart" in modelo or "flan" in modelo:
-                            # Los modelos de resumen devuelven directamente el resumen
-                            resumen_limpio = resumen.strip()
-                        else:
-                            # Limpiar prompt del resultado
-                            resumen_limpio = resumen.replace(prompt, "").strip()
-                        
-                        if len(resumen_limpio) > 20:  # Verificar que sea un resumen válido
-                            logger.info(f"Resumen generado exitosamente con {modelo}")
-                            return resumen_limpio
-                        
-                elif response.status_code == 503:
-                    # Modelo cargándose, probar siguiente
-                    logger.info(f"Modelo {modelo} cargándose, probando siguiente...")
-                    continue
-                else:
-                    logger.warning(f"Error {response.status_code} con modelo {modelo}")
-                    continue
-                    
-            except Exception as e:
-                logger.warning(f"Error con modelo {modelo}: {e}")
-                continue
-        
-        return None
-            
-    except Exception as e:
-        logger.exception("Error general al usar Hugging Face")
-        return None
 
 def resumir_con_modelo_local(mensajes, personalidad="sarcastico"):
     """
@@ -493,8 +347,6 @@ async def almacenar_mensaje(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.debug(f"Mensaje: {update.message.text}")
 
 async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    global openai_available, azure_available, github_available  # Declarar al inicio de la función
-    
     chat_id = update.effective_chat.id
     mensajes = chat_messages.get(chat_id, [])
 
@@ -580,7 +432,7 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Contar palabras totales
     total_palabras = contar_palabras_totales(mensajes_filtrados)
     
-    # Mostrar estadísticas
+    # Mostrar estadísticas si se aplicaron filtros
     if len(mensajes_filtrados) != len(mensajes):
         stats_msg = f"📊 **Filtros aplicados:** {len(mensajes_filtrados)}/{len(mensajes)} mensajes, ~{total_palabras} palabras"
         if horas:
@@ -591,166 +443,50 @@ async def resumir(update: Update, context: ContextTypes.DEFAULT_TYPE):
             stats_msg += f", tema: {', '.join(tema_palabras)}"
         await update.effective_chat.send_message(stats_msg)
 
-    # 1. Intentar con GitHub Models API primero (GRATIS y excelente)
-    if github_available:
+    # Intentar con OpenAI
+    if openai_available:
         try:
-            logger.info(f"Intentando con GitHub Models API: {len(mensajes_filtrados[-30:])} mensajes")
-            await update.effective_chat.send_message("🔄 Generando resumen con la magia de GitHub Models API...")
+            logger.info(f"Intentando con OpenAI: {len(mensajes_filtrados[-30:])} mensajes")
+            await update.effective_chat.send_message("🔄 Generando resumen con OpenAI GPT-4o-mini...")
             
-            resumen_gh = resumir_con_github_models(mensajes_filtrados, personalidad)
+            resumen = resumir_con_openai(mensajes_filtrados, personalidad)
             
-            if resumen_gh:
-                await update.effective_chat.send_message(f"📝 *Resumen del chat (GitHub Models - GPT-4o-mini):*\n\n{resumen_gh}")
-                logger.info("Resumen generado con GitHub Models API exitosamente")
+            if resumen:
+                await update.effective_chat.send_message(f"📝 *Resumen del chat (OpenAI GPT-4o-mini):*\n\n{resumen}")
+                logger.info("Resumen generado con OpenAI exitosamente")
                 return
             else:
-                logger.warning("GitHub Models API falló, probando siguiente opción")
-                github_available = False
+                logger.warning("OpenAI falló, usando análisis local")
                 
         except Exception as e:
-            logger.warning(f"GitHub Models API falló: {e}")
-            github_available = False
+            logger.warning(f"OpenAI falló: {e}")
 
-    # 2. Intentar con OpenAI si GitHub falla (ahora que tienes créditos)
-    if openai_available and client:
-        try:
-            # Preparar texto para OpenAI
-            if isinstance(mensajes_filtrados[0], dict):
-                texto_conversacion = "\n".join([f"[{msg['timestamp'].strftime('%H:%M')}] {msg['user']}: {msg['text']}" for msg in mensajes_filtrados[-30:]])
-            else:
-                texto_conversacion = "\n".join(mensajes_filtrados[-30:])
+    # Si OpenAI no está disponible o falló
+    if not openai_available:
+        await update.effective_chat.send_message(
+            "❌ **API de OpenAI no configurada**\n\n"
+            "🔧 **Para usar el bot necesitas:**\n"
+            "• Configurar OPENAI_API_KEY en las variables de entorno\n"
+            "• Tener créditos disponibles en tu cuenta de OpenAI\n\n"
+            "💡 **Mientras tanto, aquí tienes un análisis básico:**"
+        )
+    else:
+        await update.effective_chat.send_message(
+            "⚠️ **La API de OpenAI falló temporalmente**\n\n"
+            "🔄 **Posibles causas:**\n"
+            "• Problema temporal de conectividad\n"
+            "• Límites de uso alcanzados\n"
+            "• Créditos agotados\n\n"
+            "💡 **Mientras tanto, aquí tienes un análisis básico:**"
+        )
 
-            personalidades_openai = {
-                "sarcastico": "Eres un asistente sarcástico y cínico especializado en resumir conversaciones de Telegram. Usa humor mordaz, ironía sutil y comentarios sarcásticos cuando sea apropiado.",
-                "normal": "Eres un asistente profesional especializado en resumir conversaciones de Telegram.",
-                "dramatico": "Eres un asistente dramático que convierte todo en una telenovela. Exagera los eventos y añade suspense."
-            }
-
-            prompt = (
-                "Resume los siguientes mensajes del grupo de Telegram con tu estilo característico. "
-                "Identifica los temas principales y proporciona un resumen coherente:\n\n"
-                + texto_conversacion
-            )
-
-            logger.info(f"Intentando con OpenAI: {len(mensajes_filtrados[-30:])} mensajes")
-
-            response = client.chat.completions.create(
-                model="gpt-4o-mini",  # Modelo más económico pero muy bueno
-                messages=[
-                    {"role": "system", "content": personalidades_openai.get(personalidad, personalidades_openai["sarcastico"])},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.7,  # Más creatividad
-                max_tokens=400,
-            )
-
-            resumen = response.choices[0].message.content.strip()
-            await update.effective_chat.send_message(f"📝 *Resumen del chat (OpenAI GPT-4o-mini):*\n\n{resumen}")
-            logger.info("Resumen generado con OpenAI exitosamente")
-            return
-
-        except Exception as e:
-            logger.warning(f"OpenAI falló, probando alternativas: {e}")
-            openai_available = False
-
-    # Resto de fallbacks (Azure, Hugging Face, local)...
-    # 3. Intentar con Azure OpenAI como respaldo
-    if azure_available and client and not openai_available:
-        try:
-            if isinstance(mensajes_filtrados[0], dict):
-                texto_conversacion = "\n".join([f"[{msg['timestamp'].strftime('%H:%M')}] {msg['user']}: {msg['text']}" for msg in mensajes_filtrados[-30:]])
-            else:
-                texto_conversacion = "\n".join(mensajes_filtrados[-30:])
-
-            prompt = (
-                "Resume los siguientes mensajes del grupo de Telegram con estilo sarcástico si es apropiado. "
-                "Identifica los temas principales:\n\n" + texto_conversacion
-            )
-
-            logger.info(f"Intentando con Azure OpenAI: {len(mensajes_filtrados[-30:])} mensajes")
-
-            response = client.chat.completions.create(
-                model="gpt-4",
-                messages=[
-                    {"role": "system", "content": "Eres un asistente sarcástico especializado en resumir conversaciones de Telegram."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.7,
-                max_tokens=400,
-            )
-
-            resumen = response.choices[0].message.content.strip()
-            await update.effective_chat.send_message(f"📝 *Resumen del chat (Azure OpenAI):*\n\n{resumen}")
-            logger.info("Resumen generado con Azure OpenAI exitosamente")
-            return
-
-        except Exception as e:
-            logger.warning(f"Azure OpenAI falló, probando alternativas: {e}")
-            azure_available = False
-
-    # 4. Intentar con Hugging Face como respaldo
-    logger.info("Intentando con Hugging Face...")
-    await update.effective_chat.send_message("🔄 Generando resumen con modelo gratuito (sin sarcasmo incluido, lo siento)...")
-    
-    resumen_hf = resumir_con_huggingface(mensajes_filtrados)
-    
-    if resumen_hf:
-        await update.effective_chat.send_message(f"📝 *Resumen del chat (Hugging Face):*\n\n{resumen_hf}")
-        logger.info("Resumen generado con Hugging Face exitosamente")
-        return
-
-    # 5. Último recurso: resumen local básico
+    # Último recurso: resumen local básico
     logger.info("Usando resumen local básico...")
     resumen_local = resumir_con_modelo_local(mensajes_filtrados, personalidad)
     await update.effective_chat.send_message(resumen_local)
     logger.info("Resumen básico generado localmente")
 
-    # 3. Intentar con Azure OpenAI como respaldo
-    if azure_available and client and not openai_available:
-        try:
-            prompt = (
-                "Resume los siguientes mensajes del grupo de Telegram de forma clara, concisa y útil. "
-                "Identifica los temas principales y proporciona un resumen coherente:\n\n"
-                + "\n".join(mensajes[-30:])
-            )
 
-            logger.info(f"Intentando con Azure OpenAI: {len(mensajes[-30:])} mensajes")
-
-            response = client.chat.completions.create(
-                model="gpt-4",
-                messages=[
-                    {"role": "system", "content": "Eres un asistente experto en resumir conversaciones de Telegram. Proporciona resúmenes claros, informativos y bien estructurados en español."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.3,
-                max_tokens=400,
-            )
-
-            resumen = response.choices[0].message.content.strip()
-            await update.effective_chat.send_message(f"📝 *Resumen del chat (Azure OpenAI):*\n\n{resumen}")
-            logger.info("Resumen generado con Azure OpenAI exitosamente")
-            return
-
-        except Exception as e:
-            logger.warning(f"Azure OpenAI falló, probando alternativas: {e}")
-            azure_available = False
-
-    # 4. Intentar con Hugging Face como respaldo
-    logger.info("Intentando con Hugging Face...")
-    await update.effective_chat.send_message("🔄 Generando resumen con modelo gratuito...")
-    
-    resumen_hf = resumir_con_huggingface(mensajes)
-    
-    if resumen_hf:
-        await update.effective_chat.send_message(f"📝 *Resumen del chat (Hugging Face):*\n\n{resumen_hf}")
-        logger.info("Resumen generado con Hugging Face exitosamente")
-        return
-
-    # 5. Último recurso: resumen local básico
-    logger.info("Usando resumen local básico...")
-    resumen_local = resumir_con_modelo_local(mensajes)
-    await update.effective_chat.send_message(resumen_local)
-    logger.info("Resumen básico generado localmente")
 
 async def clear_cache(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Comando para limpiar el caché de mensajes"""
@@ -867,7 +603,7 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "📊 **Gestión:**\n"
         "• `/stats` - Estadísticas detalladas del chat\n"
         "• `/clear` - Limpiar caché de mensajes\n"
-        "• `/test` - Probar diferentes modelos de IA\n"
+        "• `/test` - Probar OpenAI y análisis local\n"
         "• `/status` - Ver mensajes almacenados\n\n"
         
         "🎯 **Combinaciones útiles:**\n"
@@ -879,18 +615,16 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"• Máximo palabras: {MAX_WORDS_PER_ANALYSIS:,}\n"
         "• Los mensajes más antiguos se eliminan automáticamente\n\n"
         
-        "🧠 **Modelos de IA (por prioridad):**\n"
-        "1. GitHub Models GPT-4o-mini (gratuito)\n"
-        "2. OpenAI GPT-4o-mini (con tus créditos)\n"
-        "3. Azure OpenAI (enterprise)\n"
-        "4. Hugging Face (gratuito)\n"
-        "5. Análisis local (siempre disponible)\n\n"
+        "🧠 **Modelos de IA:**\n"
+        "1. **OpenAI GPT-4o-mini** (principal, con tus créditos)\n"
+        "2. **Análisis local inteligente** (siempre disponible)\n\n"
         
         "💡 **Tips pro:**\n"
         "• El bot solo recuerda mensajes enviados después de estar activo\n"
         "• Los filtros de tiempo se basan en cuando se enviaron los mensajes\n"
         "• El modo sarcástico es más divertido (obviamente)\n"
-        "• Usa `/clear` si quieres empezar de cero\n\n"
+        "• Usa `/clear` si quieres empezar de cero\n"
+        "• Si OpenAI no funciona, se usa análisis local automáticamente\n\n"
         
         "*Comentario final:* Si llegaste hasta aquí leyendo, felicidades por tu dedicación. 👏"
     )
@@ -900,12 +634,8 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if openai_available:
         estado_ia = "🎉 OpenAI GPT con créditos disponible (Premium)"
-    elif github_available:
-        estado_ia = "🟢 GitHub Models disponible (Gratuito, GPT-4o-mini)"
-    elif azure_available:
-        estado_ia = "🟡 Azure OpenAI disponible"
     else:
-        estado_ia = "🔵 Usando modelos gratuitos"
+        estado_ia = "❌ OpenAI no configurado - solo análisis básico"
     
     # Estadísticas del chat actual
     chat_id = update.effective_chat.id
@@ -927,13 +657,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "🎯 **Filtros avanzados:**\n"
         "• `/resumen --horas 2` - Solo últimas 2 horas\n"
         "• `/resumen --tema python` - Solo mensajes sobre Python\n\n"
-        "🧠 **Powered by:** GitHub Models (gratuito) → OpenAI (tus créditos) → Backup AIs\n\n"
+        "🧠 **Powered by:** OpenAI GPT-4o-mini (con tus créditos)\n\n"
         "💡 *Nota:* Solo recuerdo mensajes enviados después de estar activo.\n"
         "*Comentario sarcástico opcional incluido sin costo extra.* 😏"
     )
 
 async def test_models(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Comando para probar la calidad de diferentes modelos"""
+    """Comando para probar el modelo disponible"""
     chat_id = update.effective_chat.id
     mensajes = chat_messages.get(chat_id, [])
     
@@ -943,19 +673,23 @@ async def test_models(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
     
-    await update.effective_chat.send_message("🧪 **Probando calidad de diferentes modelos...**")
+    await update.effective_chat.send_message("🧪 **Probando modelos disponibles...**")
     
-    # Probar Hugging Face
-    await update.effective_chat.send_message("🔄 Probando modelos de IA...")
-    resumen_hf = resumir_con_huggingface(mensajes)
-    
-    if resumen_hf and len(resumen_hf) > 20:
-        await update.effective_chat.send_message(f"🤖 **Modelo IA (Hugging Face):**\n{resumen_hf}")
+    # Probar OpenAI si está disponible
+    if openai_available:
+        await update.effective_chat.send_message("🔄 Probando OpenAI GPT-4o-mini...")
+        resumen_openai = resumir_con_openai(mensajes, "sarcastico")
+        
+        if resumen_openai:
+            await update.effective_chat.send_message(f"🤖 **OpenAI GPT-4o-mini:**\n{resumen_openai}")
+        else:
+            await update.effective_chat.send_message("❌ OpenAI falló temporalmente")
     else:
-        await update.effective_chat.send_message("❌ Modelo IA no disponible")
+        await update.effective_chat.send_message("❌ OpenAI no configurado")
     
     # Probar análisis local
-    resumen_local = resumir_con_modelo_local(mensajes)
+    await update.effective_chat.send_message("🔄 Probando análisis local...")
+    resumen_local = resumir_con_modelo_local(mensajes, "sarcastico")
     await update.effective_chat.send_message(f"📊 **Análisis Local:**\n{resumen_local}")
     
     await update.effective_chat.send_message(
