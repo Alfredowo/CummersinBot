@@ -193,19 +193,72 @@ async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     user_info = get_user_info(update.effective_user)
     
-    # Verificar si el mensaje tiene una imagen
-    has_photo = bool(update.message.photo)
-    
-    if has_photo:
-        # Procesar imagen con comando /ask
-        await process_ask_with_image(update, context, user_info)
-        return
-    
     # Obtener el mensaje después del comando /ask
     message_text = update.message.text
+    
+    # Si el mensaje es SOLO "/ask" sin texto adicional, verificar si hay imagen
+    if message_text.strip() == "/ask":
+        # Verificar si hay imagen adjunta
+        if update.message.photo:
+            # Procesar imagen con comando /ask
+            await process_ask_with_image(update, context, user_info)
+            return
+        else:
+            await update.message.reply_text(
+                f"💬 **Uso correcto del comando, {user_info['full_name']}:**\n\n"
+                "`/ask tu pregunta aquí`\n"
+                "O envía `/ask` con una imagen\n\n"
+                "**Ejemplos:**\n"
+                "`/ask ¿Cuál es la capital de Francia?`\n"
+                "`/ask` + imagen para analizarla"
+            )
+            return
+    
+    # Si tiene texto después de /ask
     if message_text.startswith("/ask "):
         user_message = message_text[5:].strip()  # Remover "/ask " del inicio
+        
+        if not user_message:
+            await update.message.reply_text(
+                f"💬 **Escribe tu pregunta después del comando, {user_info['full_name']}:**\n\n"
+                "`/ask tu pregunta aquí`\n"
+                "O envía `/ask` con una imagen"
+            )
+            return
+        
+        # Log de la pregunta del usuario
+        logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) preguntó: {user_message}")
+        
+        # Agregar mensaje del usuario a la conversación con contexto del nombre
+        user_message_with_context = f"[Usuario: {user_info['full_name']}] {user_message}"
+        await add_message_to_conversation(user_id, "user", user_message_with_context)
+        
+        # Obtener conversación completa
+        conversation = await get_user_conversation(user_id)
+        
+        # Enviar a OpenAI
+        try:
+            # Mostrar que está escribiendo
+            await update.message.chat.send_action("typing")
+            
+            response = await chat_with_openai(conversation)
+            
+            if response:
+                # Agregar respuesta a la conversación
+                await add_message_to_conversation(user_id, "assistant", response)
+                await update.message.reply_text(response)
+            else:
+                await update.message.reply_text(
+                    "❌ Lo siento, hubo un error al procesar tu mensaje. "
+                    "Inténtalo de nuevo en unos momentos."
+                )
+        except Exception as e:
+            logger.error(f"Error manejando comando ask: {e}")
+            await update.message.reply_text(
+                "❌ Error temporal. Por favor, inténtalo de nuevo."
+            )
     else:
+        # Comando /ask malformado
         await update.message.reply_text(
             f"💬 **Uso correcto del comando, {user_info['full_name']}:**\n\n"
             "`/ask tu pregunta aquí`\n"
@@ -213,47 +266,6 @@ async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "**Ejemplos:**\n"
             "`/ask ¿Cuál es la capital de Francia?`\n"
             "`/ask` + imagen para analizarla"
-        )
-        return
-    
-    if not user_message:
-        await update.message.reply_text(
-            f"💬 **Escribe tu pregunta después del comando, {user_info['full_name']}:**\n\n"
-            "`/ask tu pregunta aquí`\n"
-            "O envía `/ask` con una imagen"
-        )
-        return
-    
-    # Log de la pregunta del usuario
-    logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) preguntó: {user_message}")
-    
-    # Agregar mensaje del usuario a la conversación con contexto del nombre
-    user_message_with_context = f"[Usuario: {user_info['full_name']}] {user_message}"
-    await add_message_to_conversation(user_id, "user", user_message_with_context)
-    
-    # Obtener conversación completa
-    conversation = await get_user_conversation(user_id)
-    
-    # Enviar a OpenAI
-    try:
-        # Mostrar que está escribiendo
-        await update.message.chat.send_action("typing")
-        
-        response = await chat_with_openai(conversation)
-        
-        if response:
-            # Agregar respuesta a la conversación
-            await add_message_to_conversation(user_id, "assistant", response)
-            await update.message.reply_text(response)
-        else:
-            await update.message.reply_text(
-                "❌ Lo siento, hubo un error al procesar tu mensaje. "
-                "Inténtalo de nuevo en unos momentos."
-            )
-    except Exception as e:
-        logger.error(f"Error manejando comando ask: {e}")
-        await update.message.reply_text(
-            "❌ Error temporal. Por favor, inténtalo de nuevo."
         )
 
 async def process_ask_with_image(update: Update, context: ContextTypes.DEFAULT_TYPE, user_info):
@@ -344,8 +356,8 @@ def main():
     app.add_handler(CommandHandler("ask", ask_command))
     app.add_handler(CommandHandler("perfil", profile_command))
     
-    # Manejadores de mensajes
-    app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
+    # Manejadores de mensajes (SOLO para imágenes sin comandos)
+    app.add_handler(MessageHandler(filters.PHOTO & ~filters.COMMAND, handle_photo))
     
     logger.info("🚀 Bot ChatGPT iniciado")
     print("Bot corriendo... Presiona Ctrl+C para detener")
