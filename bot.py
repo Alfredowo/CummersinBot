@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 # Cargar claves
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
 # Limpiar API key (Railway bug: agrega espacios y = extra)
 if OPENAI_API_KEY:
@@ -60,10 +61,19 @@ async def get_user_conversation(user_id):
     """Obtener la conversación del usuario, máximo 20 mensajes"""
     if user_id not in user_conversations:
         user_conversations[user_id] = []
+        # Agregar mensaje de sistema para establecer la identidad
+        system_message = {
+            "role": "system", 
+            "content": "Eres Cummersin, un asistente de IA amigable y útil. Siempre te presentas como Cummersin cuando sea apropiado. Eres servicial, inteligente y mantienes conversaciones naturales con los usuarios."
+        }
+        user_conversations[user_id].append(system_message)
     
-    # Mantener solo los últimos 20 mensajes para no exceder límites
+    # Mantener solo los últimos 200 mensajes para no exceder límites (incluye el mensaje de sistema)
     if len(user_conversations[user_id]) > 200:
-        user_conversations[user_id] = user_conversations[user_id][-200:]
+        # Siempre mantener el primer mensaje (sistema) y los últimos 199
+        system_msg = user_conversations[user_id][0]
+        recent_msgs = user_conversations[user_id][-199:]
+        user_conversations[user_id] = [system_msg] + recent_msgs
     
     return user_conversations[user_id]
 
@@ -106,7 +116,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_info = get_user_info(update.effective_user)
     
     welcome_message = (
-        f"¡Hola {user_info['full_name']}! 👋 Soy tu asistente de IA personal\n\n"
+        f"¡Hola {user_info['full_name']}! 👋 Soy **Cummersin**, tu asistente de IA personal\n\n"
         "💬 Usa `/ask tu pregunta` para chatear conmigo\n"
         "🖼️ Usa `/ask` + imagen para análisis de fotos\n"
         "🧠 Powered by OpenAI GPT-4\n\n"
@@ -130,7 +140,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_info = get_user_info(update.effective_user)
     
     help_message = (
-        f"🤖 **Asistente de IA - Ayuda para {user_info['full_name']}**\n\n"
+        f"🤖 **Cummersin - Ayuda para {user_info['full_name']}**\n\n"
         "**¿Qué puedo hacer?**\n"
         "• Responder preguntas sobre cualquier tema\n"
         "• Analizar y describir imágenes que me envíes\n"
@@ -149,7 +159,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• **Ejemplos:**\n"
         "  - `/ask ¿Qué es la inteligencia artificial?`\n"
         "  - `/ask` + imagen para descripción\n\n"
-        "🧠 **Powered by:** OpenAI GPT-4 con visión"
+        "🧠 **Soy Cummersin, powered by:** OpenAI GPT-4 con visión"
     )
     await update.message.reply_text(help_message)
 
@@ -169,7 +179,7 @@ async def profile_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Contar mensajes en la conversación actual
     conversation_count = len(await get_user_conversation(user_info['id']))
     profile_message += f"**Mensajes en conversación actual:** {conversation_count}\n\n"
-    profile_message += "ℹ️ El bot puede usar tu nombre para personalizar las respuestas."
+    profile_message += "ℹ️ Soy Cummersin y puedo usar tu nombre para personalizar las respuestas."
     
     await update.message.reply_text(profile_message)
 
@@ -178,13 +188,19 @@ async def new_conversation(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     user_info = get_user_info(update.effective_user)
     
+    # Reinicializar conversación con mensaje de sistema
     user_conversations[user_id] = []
+    system_message = {
+        "role": "system", 
+        "content": "Eres Cummersin, un asistente de IA amigable y útil. Siempre te presentas como Cummersin cuando sea apropiado. Eres servicial, inteligente y mantienes conversaciones naturales con los usuarios."
+    }
+    user_conversations[user_id].append(system_message)
     
     logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) inició nueva conversación")
     
     await update.message.reply_text(
         f"🔄 **Nueva conversación iniciada, {user_info['full_name']}**\n\n"
-        "He borrado nuestro historial anterior.\n"
+        "Soy **Cummersin** y he borrado nuestro historial anterior.\n"
         "Usa `/ask tu pregunta` para empezar a chatear."
     )
 
@@ -356,11 +372,10 @@ def main():
     app.add_handler(CommandHandler("ask", ask_command))
     app.add_handler(CommandHandler("perfil", profile_command))
     
-    # Manejadores de mensajes (SOLO para imágenes sin comandos)
-    app.add_handler(MessageHandler(filters.PHOTO & ~filters.COMMAND, handle_photo))
+    # NO hay manejador para imágenes sin comandos - se ignoran completamente
     
-    logger.info("🚀 Bot ChatGPT iniciado")
-    print("Bot corriendo... Presiona Ctrl+C para detener")
+    logger.info("🚀 Bot Cummersin iniciado")
+    print("Bot Cummersin ejecutandose...")
     
     app.run_polling()
 
