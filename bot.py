@@ -84,13 +84,14 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Comando de inicio"""
     welcome_message = (
         "¡Hola! 👋 Soy tu asistente de IA personal\n\n"
-        "💬 Puedes escribirme cualquier pregunta o enviarme imágenes para que las analice\n"
+        "💬 Usa `/ask tu pregunta` para chatear conmigo\n"
         "🖼️ Envía fotos y te diré qué veo en ellas\n"
         "🧠 Powered by OpenAI GPT-4\n\n"
         "Comandos disponibles:\n"
-        "• /nueva - Empezar nueva conversación\n"
-        "• /help - Ver esta ayuda\n\n"
-        "¡Empecemos a chatear!"
+        "• `/ask` - Hacer una pregunta\n"
+        "• `/nueva` - Empezar nueva conversación\n"
+        "• `/help` - Ver esta ayuda\n\n"
+        "**Ejemplo:** `/ask ¿Cuál es la capital de Francia?`"
     )
     await update.message.reply_text(welcome_message)
 
@@ -104,13 +105,14 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• Ayudarte con programación, escritura, matemáticas\n"
         "• Mantener una conversación natural\n\n"
         "**Comandos:**\n"
-        "• /start - Mensaje de bienvenida\n"
-        "• /nueva - Empezar conversación nueva\n"
-        "• /help - Esta ayuda\n\n"
+        "• `/start` - Mensaje de bienvenida\n"
+        "• `/ask` - Hacer una pregunta al bot\n"
+        "• `/nueva` - Empezar conversación nueva\n"
+        "• `/help` - Esta ayuda\n\n"
         "**Cómo usar:**\n"
-        "• Simplemente escribe tu mensaje\n"
+        "• `/ask tu pregunta aquí` - Para chatear\n"
         "• Envía una foto para que la analice\n"
-        "• No necesitas comandos especiales\n\n"
+        "• **Ejemplo:** `/ask ¿Qué es la inteligencia artificial?`\n\n"
         "🧠 **Powered by:** OpenAI GPT-4 con visión"
     )
     await update.message.reply_text(help_message)
@@ -122,13 +124,32 @@ async def new_conversation(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "🔄 **Nueva conversación iniciada**\n\n"
         "He borrado nuestro historial anterior.\n"
-        "¿En qué puedo ayudarte?"
+        "Usa `/ask tu pregunta` para empezar a chatear."
     )
 
-async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Manejar mensajes de texto"""
+async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Manejar comando /ask para chatear con el bot"""
     user_id = update.effective_user.id
-    user_message = update.message.text
+    
+    # Obtener el mensaje después del comando /ask
+    message_text = update.message.text
+    if message_text.startswith("/ask "):
+        user_message = message_text[5:].strip()  # Remover "/ask " del inicio
+    else:
+        await update.message.reply_text(
+            "💬 **Uso correcto del comando:**\n\n"
+            "`/ask tu pregunta aquí`\n\n"
+            "**Ejemplo:**\n"
+            "`/ask ¿Cuál es la capital de Francia?`"
+        )
+        return
+    
+    if not user_message:
+        await update.message.reply_text(
+            "💬 **Escribe tu pregunta después del comando:**\n\n"
+            "`/ask tu pregunta aquí`"
+        )
+        return
     
     # Agregar mensaje del usuario a la conversación
     await add_message_to_conversation(user_id, "user", user_message)
@@ -153,7 +174,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "Inténtalo de nuevo en unos momentos."
             )
     except Exception as e:
-        logger.error(f"Error manejando texto: {e}")
+        logger.error(f"Error manejando comando ask: {e}")
         await update.message.reply_text(
             "❌ Error temporal. Por favor, inténtalo de nuevo."
         )
@@ -228,9 +249,9 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("nueva", new_conversation))
+    app.add_handler(CommandHandler("ask", ask_command))
     
     # Manejadores de mensajes
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     
     logger.info("🚀 Bot ChatGPT iniciado")
