@@ -208,14 +208,22 @@ async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     user_info = get_user_info(update.effective_user)
     
+    # Log para debug
+    has_photo = bool(update.message.photo)
+    has_caption = bool(update.message.caption)
+    message_text = update.message.text or update.message.caption or ""
+    
+    logger.info(f"Comando /ask de {user_info['full_name']} - Foto: {has_photo}, Caption: {has_caption}, Texto: '{message_text}'")
+    
     # Verificar si hay imagen adjunta (independientemente del texto)
     if update.message.photo:
+        logger.info(f"Procesando imagen de {user_info['full_name']}")
         # Procesar imagen con comando /ask
         await process_ask_with_image(update, context, user_info)
         return
     
     # Obtener el mensaje después del comando /ask
-    message_text = update.message.text
+    message_text = update.message.text or ""
     
     # Si el mensaje es SOLO "/ask" sin texto adicional
     if message_text.strip() == "/ask":
@@ -305,8 +313,17 @@ async def process_ask_with_image(update: Update, context: ContextTypes.DEFAULT_T
             await update.message.reply_text("❌ Error al procesar la imagen. Inténtalo de nuevo.")
             return
         
-        # Obtener caption si existe
+        # Obtener caption si existe y procesarlo
         caption = update.message.caption or "¿Qué ves en esta imagen?"
+        
+        # Si el caption es solo "/ask", usar pregunta por defecto
+        if caption.strip() == "/ask":
+            caption = "¿Qué ves en esta imagen?"
+        # Si el caption empieza con "/ask ", usar solo la parte después del comando
+        elif caption.startswith("/ask "):
+            caption = caption[5:].strip()
+            if not caption:
+                caption = "¿Qué ves en esta imagen?"
         
         # Crear mensaje para OpenAI con imagen
         message_content = [
@@ -364,12 +381,15 @@ def main():
     """Función principal"""
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
     
-    # Comandos
+    # Comandos (incluye comandos con imágenes)
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("nueva", new_conversation))
     app.add_handler(CommandHandler("ask", ask_command))
     app.add_handler(CommandHandler("perfil", profile_command))
+    
+    # Manejador específico para fotos con comando /ask en el caption
+    app.add_handler(MessageHandler(filters.PHOTO & filters.CAPTION & filters.Regex(r'^/ask'), ask_command))
     
     # NO hay manejador para imágenes sin comandos - se ignoran completamente
     
