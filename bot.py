@@ -98,7 +98,7 @@ async def get_user_conversation(user_id):
         # Agregar mensaje de sistema para establecer la identidad
         system_message = {
             "role": "system", 
-            "content": "Eres Cummersin, un asistente de IA amigable y útil. Siempre te presentas como Cummersin cuando sea apropiado. Eres servicial, inteligente y mantienes conversaciones naturales con los usuarios."
+            "content": "Eres Cummersin, un asistente de IA amigable y útil con capacidades de visión por computadora. Puedes analizar y describir imágenes que los usuarios te envíen. Siempre te presentas como Cummersin cuando sea apropiado. Eres servicial, inteligente y mantienes conversaciones naturales con los usuarios. Cuando recibas una imagen, analízala detalladamente y proporciona una descripción útil y precisa."
         }
         user_conversations[user_id].append(system_message)
     
@@ -119,13 +119,30 @@ async def add_message_to_conversation(user_id, role, content):
 async def process_image(photo_file):
     """Procesar imagen y convertirla para OpenAI"""
     try:
+        logger.info(f"Procesando imagen - File ID: {photo_file.file_id}")
+        
         # Descargar la imagen
         file_bytes = BytesIO()
         await photo_file.download_to_memory(file_bytes)
         file_bytes.seek(0)
         
+        # Verificar que se descargó contenido
+        image_size = len(file_bytes.getvalue())
+        logger.info(f"Imagen descargada: {image_size} bytes")
+        
+        if image_size == 0:
+            logger.error("La imagen descargada está vacía")
+            return None
+        
         # Convertir a base64
         image_data = base64.b64encode(file_bytes.read()).decode('utf-8')
+        
+        # Verificar que la conversión fue exitosa
+        if len(image_data) < 100:
+            logger.error("Error en la conversión a base64: datos muy cortos")
+            return None
+            
+        logger.info(f"Imagen convertida a base64: {len(image_data)} caracteres")
         return f"data:image/jpeg;base64,{image_data}"
     except Exception as e:
         logger.error(f"Error procesando imagen: {e}")
@@ -134,12 +151,25 @@ async def process_image(photo_file):
 async def chat_with_openai(conversation):
     """Enviar conversación a OpenAI"""
     try:
+        # Log para debugging
+        logger.info(f"Enviando conversación a OpenAI con {len(conversation)} mensajes")
+        
+        # Log del último mensaje para verificar formato
+        if conversation:
+            last_msg = conversation[-1]
+            if isinstance(last_msg.get("content"), list):
+                logger.info(f"Último mensaje contiene contenido multimodal (texto + imagen)")
+            else:
+                logger.info(f"Último mensaje es solo texto: {str(last_msg.get('content', ''))[:100]}...")
+        
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=conversation,
             max_tokens=1000,
             temperature=0.7
         )
+        
+        logger.info("Respuesta recibida exitosamente de OpenAI")
         return response.choices[0].message.content
     except Exception as e:
         logger.error(f"Error con OpenAI: {e}")
@@ -243,7 +273,7 @@ async def new_conversation(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_conversations[user_id] = []
     system_message = {
         "role": "system", 
-        "content": "Eres Cummersin, un asistente de IA amigable y útil. Siempre te presentas como Cummersin cuando sea apropiado. Eres servicial, inteligente y mantienes conversaciones naturales con los usuarios."
+        "content": "Eres Cummersin, un asistente de IA amigable y útil con capacidades de visión por computadora. Puedes analizar y describir imágenes que los usuarios te envíen. Siempre te presentas como Cummersin cuando sea apropiado. Eres servicial, inteligente y mantienes conversaciones naturales con los usuarios. Cuando recibas una imagen, analízala detalladamente y proporciona una descripción útil y precisa."
     }
     user_conversations[user_id].append(system_message)
     
@@ -391,6 +421,8 @@ async def process_ask_with_image(update: Update, context: ContextTypes.DEFAULT_T
             await update.message.reply_text("❌ Error al procesar la imagen. Inténtalo de nuevo.")
             return
         
+        logger.info(f"Imagen procesada exitosamente para {user_info['full_name']}")
+        
         # Obtener caption si existe y procesarlo
         caption = update.message.caption or "¿Qué ves en esta imagen?"
         
@@ -403,6 +435,8 @@ async def process_ask_with_image(update: Update, context: ContextTypes.DEFAULT_T
             if not caption:
                 caption = "¿Qué ves en esta imagen?"
         
+        logger.info(f"Caption procesado: '{caption}'")
+        
         # Crear contexto completo para el mensaje
         text_with_context = f"[Usuario: {user_info['full_name']}]"
         
@@ -411,6 +445,8 @@ async def process_ask_with_image(update: Update, context: ContextTypes.DEFAULT_T
             text_with_context += f" [Respondiendo a {message_context['reply_to_user']}: '{message_context['reply_to_text']}']"
         
         text_with_context += f" {caption}"
+        
+        logger.info(f"Texto con contexto: '{text_with_context}'")
         
         # Crear mensaje para OpenAI con imagen
         message_content = [
@@ -421,10 +457,13 @@ async def process_ask_with_image(update: Update, context: ContextTypes.DEFAULT_T
             {
                 "type": "image_url",
                 "image_url": {
-                    "url": image_data
+                    "url": image_data,
+                    "detail": "high"
                 }
             }
         ]
+        
+        logger.info("Mensaje multimodal creado para OpenAI")
         
         # Agregar a conversación con contexto
         conversation_text = f"[Usuario: {user_info['full_name']}] [Imagen enviada]"
@@ -437,6 +476,9 @@ async def process_ask_with_image(update: Update, context: ContextTypes.DEFAULT_T
         # Obtener conversación y agregar imagen al último mensaje
         conversation = await get_user_conversation(user_id)
         conversation[-1]["content"] = message_content
+        
+        logger.info(f"Conversación preparada con {len(conversation)} mensajes")
+        logger.info(f"Último mensaje tiene contenido tipo: {type(conversation[-1]['content'])}")
         
         # Enviar a OpenAI
         response = await chat_with_openai(conversation)
