@@ -56,6 +56,41 @@ def get_user_info(user):
     
     return user_info
 
+def get_message_context(update: Update):
+    """Obtener información contextual del mensaje"""
+    message_info = {
+        'is_reply': False,
+        'reply_to_user': None,
+        'reply_to_text': None,
+        'reply_to_message_id': None,
+        'message_type': 'normal'
+    }
+    
+    if update.message and update.message.reply_to_message:
+        message_info['is_reply'] = True
+        message_info['reply_to_message_id'] = update.message.reply_to_message.message_id
+        message_info['message_type'] = 'reply'
+        
+        # Información del mensaje al que responde
+        reply_msg = update.message.reply_to_message
+        if reply_msg.from_user:
+            reply_user_info = get_user_info(reply_msg.from_user)
+            message_info['reply_to_user'] = reply_user_info['full_name']
+        
+        # Texto del mensaje al que responde (limitado para contexto)
+        if reply_msg.text:
+            message_info['reply_to_text'] = reply_msg.text[:100] + "..." if len(reply_msg.text) > 100 else reply_msg.text
+        elif reply_msg.photo:
+            message_info['reply_to_text'] = "[Imagen]"
+        elif reply_msg.document:
+            message_info['reply_to_text'] = "[Documento]"
+        elif reply_msg.voice:
+            message_info['reply_to_text'] = "[Mensaje de voz]"
+        else:
+            message_info['reply_to_text'] = "[Mensaje multimedia]"
+    
+    return message_info
+
 async def get_user_conversation(user_id):
     """Obtener la conversación del usuario, máximo 20 mensajes"""
     if user_id not in user_conversations:
@@ -112,12 +147,16 @@ async def chat_with_openai(conversation):
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Comando de inicio"""
+    if not update.message:
+        return
+        
     user_info = get_user_info(update.effective_user)
     
     welcome_message = (
         f"¡Hola {user_info['full_name']}! 👋 Soy **Cummersin**, tu asistente de IA personal\n\n"
         "💬 Usa `/ask tu pregunta` para chatear conmigo\n"
         "🖼️ Usa `/ask` + imagen para análisis de fotos\n"
+        "🔗 Usa `/ask` respondiendo a mensajes para darles contexto\n"
         "🧠 Powered by OpenAI GPT-4\n\n"
         "Comandos disponibles:\n"
         "• `/ask` - Hacer una pregunta o analizar imagen\n"
@@ -126,7 +165,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/help` - Ver esta ayuda\n\n"
         "**Ejemplos:**\n"
         "`/ask ¿Cuál es la capital de Francia?`\n"
-        "`/ask` + enviar imagen"
+        "`/ask` + enviar imagen\n"
+        "Responder a un mensaje con `/ask explica esto`"
     )
     
     # Log de información del usuario
@@ -136,6 +176,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Comando de ayuda"""
+    if not update.message:
+        return
+        
     user_info = get_user_info(update.effective_user)
     
     help_message = (
@@ -155,15 +198,21 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "**Cómo usar:**\n"
         "• `/ask tu pregunta aquí` - Para chatear\n"
         "• `/ask` + enviar imagen - Para analizar fotos\n"
+        "• **Responder a mensajes:** Usa `/ask` respondiendo a cualquier mensaje para darle contexto\n"
         "• **Ejemplos:**\n"
         "  - `/ask ¿Qué es la inteligencia artificial?`\n"
-        "  - `/ask` + imagen para descripción\n\n"
-        "🧠 **Soy Cummersin, powered by:** OpenAI GPT-4 con visión"
+        "  - `/ask` + imagen para descripción\n"
+        "  - Responder a un mensaje con `/ask explica esto mejor`\n\n"
+        "🧠 **Soy Cummersin, powered by:** OpenAI GPT-4 con visión\n"
+        "💡 **Tip:** Puedo entender el contexto cuando respondes a mensajes anteriores"
     )
     await update.message.reply_text(help_message)
 
 async def profile_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Mostrar información del perfil del usuario"""
+    if not update.message:
+        return
+        
     user_info = get_user_info(update.effective_user)
     
     profile_message = (
@@ -184,6 +233,9 @@ async def profile_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def new_conversation(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Empezar nueva conversación"""
+    if not update.message:
+        return
+        
     user_id = update.effective_user.id
     user_info = get_user_info(update.effective_user)
     
@@ -208,12 +260,24 @@ async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     user_info = get_user_info(update.effective_user)
     
-    # Log para debug
+    # Verificar que el mensaje existe (no es None)
+    if not update.message:
+        logger.warning(f"Mensaje None recibido de {user_info['full_name']} - posiblemente mensaje editado")
+        return
+    
+    # Obtener contexto del mensaje (si es respuesta o normal)
+    message_context = get_message_context(update)
+    
+    # Log para debug con información de contexto
     has_photo = bool(update.message.photo)
     has_caption = bool(update.message.caption)
     message_text = update.message.text or update.message.caption or ""
     
-    logger.info(f"Comando /ask de {user_info['full_name']} - Foto: {has_photo}, Caption: {has_caption}, Texto: '{message_text}'")
+    context_info = f"Tipo: {message_context['message_type']}"
+    if message_context['is_reply']:
+        context_info += f", Responde a: {message_context['reply_to_user']} - '{message_context['reply_to_text']}'"
+    
+    logger.info(f"Comando /ask de {user_info['full_name']} - Foto: {has_photo}, Caption: {has_caption}, {context_info}, Texto: '{message_text}'")
     
     # Verificar si hay imagen adjunta (independientemente del texto)
     if update.message.photo:
@@ -252,8 +316,15 @@ async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # Log de la pregunta del usuario
         logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) preguntó: {user_message}")
         
-        # Agregar mensaje del usuario a la conversación con contexto del nombre
-        user_message_with_context = f"[Usuario: {user_info['full_name']}] {user_message}"
+        # Crear mensaje del usuario con contexto completo
+        user_message_with_context = f"[Usuario: {user_info['full_name']}]"
+        
+        # Agregar contexto de respuesta si existe
+        if message_context['is_reply']:
+            user_message_with_context += f" [Respondiendo a {message_context['reply_to_user']}: '{message_context['reply_to_text']}']"
+        
+        user_message_with_context += f" {user_message}"
+        
         await add_message_to_conversation(user_id, "user", user_message_with_context)
         
         # Obtener conversación completa
@@ -295,7 +366,14 @@ async def process_ask_with_image(update: Update, context: ContextTypes.DEFAULT_T
     """Procesar comando /ask con imagen"""
     user_id = update.effective_user.id
     
-    logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) envió una imagen con /ask")
+    # Obtener contexto del mensaje
+    message_context = get_message_context(update)
+    
+    context_log = f"imagen con /ask"
+    if message_context['is_reply']:
+        context_log += f" (respondiendo a {message_context['reply_to_user']})"
+    
+    logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) envió una {context_log}")
     
     try:
         # Mostrar que está procesando
@@ -325,11 +403,20 @@ async def process_ask_with_image(update: Update, context: ContextTypes.DEFAULT_T
             if not caption:
                 caption = "¿Qué ves en esta imagen?"
         
+        # Crear contexto completo para el mensaje
+        text_with_context = f"[Usuario: {user_info['full_name']}]"
+        
+        # Agregar contexto de respuesta si existe
+        if message_context['is_reply']:
+            text_with_context += f" [Respondiendo a {message_context['reply_to_user']}: '{message_context['reply_to_text']}']"
+        
+        text_with_context += f" {caption}"
+        
         # Crear mensaje para OpenAI con imagen
         message_content = [
             {
                 "type": "text",
-                "text": f"[Usuario: {user_info['full_name']}] {caption}"
+                "text": text_with_context
             },
             {
                 "type": "image_url",
@@ -339,8 +426,13 @@ async def process_ask_with_image(update: Update, context: ContextTypes.DEFAULT_T
             }
         ]
         
-        # Agregar a conversación
-        await add_message_to_conversation(user_id, "user", f"[Usuario: {user_info['full_name']}] [Imagen enviada] {caption}")
+        # Agregar a conversación con contexto
+        conversation_text = f"[Usuario: {user_info['full_name']}] [Imagen enviada]"
+        if message_context['is_reply']:
+            conversation_text += f" [Respondiendo a {message_context['reply_to_user']}: '{message_context['reply_to_text']}']"
+        conversation_text += f" {caption}"
+        
+        await add_message_to_conversation(user_id, "user", conversation_text)
         
         # Obtener conversación y agregar imagen al último mensaje
         conversation = await get_user_conversation(user_id)
@@ -366,6 +458,9 @@ async def process_ask_with_image(update: Update, context: ContextTypes.DEFAULT_T
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Manejar imágenes - requiere comando /ask"""
+    if not update.message:
+        return
+        
     user_info = get_user_info(update.effective_user)
     
     # Informar al usuario que debe usar el comando /ask
