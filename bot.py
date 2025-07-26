@@ -210,7 +210,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     welcome_message = (
         f"¡Hola {user_info['full_name']}! 👋 Soy **Cummersin**, tu asistente de IA personal\n\n"
         "💬 Usa `/ask tu pregunta` para chatear conmigo\n"
-        "🖼️ Usa `/ask` con una imagen para analizarla\n"
+        "🖼️ Envía cualquier imagen y la analizaré automáticamente\n"
         "🎨 Usa `/imagen descripción` para generar imágenes\n"
         "🔗 Usa `/ask` respondiendo a mensajes para darles contexto\n"
         "🧠 Powered by OpenAI GPT-4 + DALL-E 3\n\n"
@@ -222,7 +222,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/help` - Ver esta ayuda\n\n"
         "**Ejemplos:**\n"
         "`/ask ¿Cuál es la capital de Francia?`\n"
-        "Enviar imagen con `/ask` en la descripción\n"
+        "Enviar cualquier imagen (análisis automático)\n"
         "`/imagen un gato astronauta en el espacio`\n"
         "Responder a un mensaje con `/ask explica esto`"
     )
@@ -243,7 +243,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"🤖 **Cummersin - Ayuda para {user_info['full_name']}**\n\n"
         "**¿Qué puedo hacer?**\n"
         "• Responder preguntas sobre cualquier tema\n"
-        "• Analizar y describir imágenes cuando uses `/ask`\n"
+        "• Analizar y describir imágenes automáticamente\n"
         "• Generar imágenes artísticas con IA\n"
         "• Ayudarte con programación, escritura, matemáticas\n"
         "• Mantener una conversación natural\n"
@@ -257,12 +257,12 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/help` - Esta ayuda\n\n"
         "**Cómo usar:**\n"
         "• `/ask tu pregunta aquí` - Para chatear\n"
-        "• **Envía imagen con `/ask`** - Para análisis de imágenes\n"
+        "• **Envía cualquier imagen** - Análisis automático\n"
         "• `/imagen tu descripción` - Para generar imágenes\n"
         "• **Responder a mensajes:** Usa `/ask` respondiendo a cualquier mensaje para darle contexto\n"
         "• **Ejemplos:**\n"
         "  - `/ask ¿Qué es la inteligencia artificial?`\n"
-        "  - Enviar foto con `/ask` en la descripción para analizarla\n"
+        "  - Enviar una foto (la analizaré automáticamente)\n"
         "  - `/imagen un paisaje de montañas nevadas`\n"
         "  - `/imagen robot futurista en ciudad cyberpunk`\n"
         "  - Responder a un mensaje con `/ask explica esto mejor`\n\n"
@@ -270,7 +270,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "💡 **Tips:**\n"
         "• Puedo entender el contexto cuando respondes a mensajes anteriores\n"
         "• Para mejores imágenes, sé específico en tus descripciones\n"
-        "• Solo analizo imágenes cuando usas el comando `/ask`\n"
+        "• Solo envía cualquier imagen y la analizaré automáticamente\n"
         "• Puedes agregar una descripción a las imágenes para preguntas específicas"
     )
     await update.message.reply_text(help_message)
@@ -645,6 +645,96 @@ async def process_ask_with_image(update: Update, context: ContextTypes.DEFAULT_T
             "❌ Error al procesar la imagen. Asegúrate de enviar una imagen válida."
         )
 
+async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Manejar imágenes automáticamente - análisis directo"""
+    if not update.message:
+        return
+        
+    user_id = update.effective_user.id
+    user_info = get_user_info(update.effective_user)
+    message_context = get_message_context(update)
+    
+    logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) envió una imagen")
+    
+    try:
+        # Mostrar que está procesando
+        await update.message.chat.send_action("typing")
+        
+        # Obtener la imagen en mejor calidad
+        photo = update.message.photo[-1]  # La última es la de mejor calidad
+        photo_file = await context.bot.get_file(photo.file_id)
+        
+        # Procesar imagen
+        image_data = await process_image(photo_file)
+        
+        if not image_data:
+            await update.message.reply_text("❌ Error al procesar la imagen. Inténtalo de nuevo.")
+            return
+        
+        logger.info(f"Imagen procesada exitosamente para {user_info['full_name']}")
+        
+        # Obtener caption si existe
+        caption = update.message.caption or "¿Qué ves en esta imagen?"
+        
+        logger.info(f"Caption: '{caption}'")
+        
+        # Crear contexto completo para el mensaje
+        text_with_context = f"[Usuario: {user_info['full_name']}]"
+        
+        # Agregar contexto de respuesta si existe
+        if message_context['is_reply']:
+            text_with_context += f" [Respondiendo a {message_context['reply_to_user']}: '{message_context['reply_to_text']}']"
+        
+        text_with_context += f" {caption}"
+        
+        # Crear mensaje para OpenAI con imagen
+        message_content = [
+            {
+                "type": "text",
+                "text": text_with_context
+            },
+            {
+                "type": "image_url",
+                "image_url": {
+                    "url": image_data
+                }
+            }
+        ]
+        
+        logger.info("Mensaje multimodal creado para OpenAI")
+        
+        # Agregar a conversación con contexto
+        conversation_text = f"[Usuario: {user_info['full_name']}] [Imagen enviada]"
+        if message_context['is_reply']:
+            conversation_text += f" [Respondiendo a {message_context['reply_to_user']}: '{message_context['reply_to_text']}']"
+        conversation_text += f" {caption}"
+        
+        await add_message_to_conversation(user_id, "user", conversation_text)
+        
+        # Obtener conversación y agregar imagen al último mensaje
+        conversation = await get_user_conversation(user_id)
+        conversation[-1]["content"] = message_content
+        
+        logger.info(f"Conversación preparada con {len(conversation)} mensajes")
+        
+        # Enviar a OpenAI
+        response = await chat_with_openai(conversation)
+        
+        if response:
+            # Agregar respuesta a la conversación
+            await add_message_to_conversation(user_id, "assistant", response)
+            await update.message.reply_text(f"🖼️ **{response}**")
+        else:
+            await update.message.reply_text(
+                "❌ No pude analizar la imagen. Inténtalo de nuevo."
+            )
+            
+    except Exception as e:
+        logger.error(f"Error procesando imagen del usuario {user_info['full_name']}: {e}")
+        await update.message.reply_text(
+            "❌ Error al procesar la imagen. Asegúrate de enviar una imagen válida."
+        )
+
 def main():
     """Función principal"""
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
@@ -659,6 +749,9 @@ def main():
     
     # Manejador específico para fotos con comando /ask en el caption (prioridad alta)
     app.add_handler(MessageHandler(filters.PHOTO & filters.CAPTION & filters.Regex(r'^/ask'), ask_command))
+    
+    # Manejador para todas las imágenes (análisis automático)
+    app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     
     logger.info("🚀 Bot Cummersin iniciado")
     print("Bot Cummersin ejecutandose...")
