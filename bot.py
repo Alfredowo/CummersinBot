@@ -15,7 +15,6 @@ logger = logging.getLogger(__name__)
 # Cargar claves
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
 # Limpiar API key (Railway bug: agrega espacios y = extra)
 if OPENAI_API_KEY:
@@ -209,26 +208,26 @@ async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     user_info = get_user_info(update.effective_user)
     
+    # Verificar si hay imagen adjunta (independientemente del texto)
+    if update.message.photo:
+        # Procesar imagen con comando /ask
+        await process_ask_with_image(update, context, user_info)
+        return
+    
     # Obtener el mensaje después del comando /ask
     message_text = update.message.text
     
-    # Si el mensaje es SOLO "/ask" sin texto adicional, verificar si hay imagen
+    # Si el mensaje es SOLO "/ask" sin texto adicional
     if message_text.strip() == "/ask":
-        # Verificar si hay imagen adjunta
-        if update.message.photo:
-            # Procesar imagen con comando /ask
-            await process_ask_with_image(update, context, user_info)
-            return
-        else:
-            await update.message.reply_text(
-                f"💬 **Uso correcto del comando, {user_info['full_name']}:**\n\n"
-                "`/ask tu pregunta aquí`\n"
-                "O envía `/ask` con una imagen\n\n"
-                "**Ejemplos:**\n"
-                "`/ask ¿Cuál es la capital de Francia?`\n"
-                "`/ask` + imagen para analizarla"
-            )
-            return
+        await update.message.reply_text(
+            f"💬 **Uso correcto del comando, {user_info['full_name']}:**\n\n"
+            "`/ask tu pregunta aquí`\n"
+            "O envía `/ask` con una imagen\n\n"
+            "**Ejemplos:**\n"
+            "`/ask ¿Cuál es la capital de Francia?`\n"
+            "`/ask` + imagen para analizarla"
+        )
+        return
     
     # Si tiene texto después de /ask
     if message_text.startswith("/ask "):
