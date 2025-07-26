@@ -175,6 +175,27 @@ async def chat_with_openai(conversation):
         logger.error(f"Error con OpenAI: {e}")
         return None
 
+async def generate_image(prompt, user_info):
+    """Generar imagen usando DALL-E"""
+    try:
+        logger.info(f"Generando imagen para {user_info['full_name']} con prompt: '{prompt[:100]}...'")
+        
+        response = client.images.generate(
+            model="dall-e-3",
+            prompt=prompt,
+            size="1024x1024",
+            quality="standard",
+            n=1
+        )
+        
+        image_url = response.data[0].url
+        logger.info(f"Imagen generada exitosamente para {user_info['full_name']}")
+        return image_url
+        
+    except Exception as e:
+        logger.error(f"Error generando imagen: {e}")
+        return None
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Comando de inicio"""
     if not update.message:
@@ -186,16 +207,19 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"¡Hola {user_info['full_name']}! 👋 Soy **Cummersin**, tu asistente de IA personal\n\n"
         "💬 Usa `/ask tu pregunta` para chatear conmigo\n"
         "🖼️ Usa `/ask` + imagen para análisis de fotos\n"
+        "🎨 Usa `/imagen descripción` para generar imágenes\n"
         "🔗 Usa `/ask` respondiendo a mensajes para darles contexto\n"
-        "🧠 Powered by OpenAI GPT-4\n\n"
+        "🧠 Powered by OpenAI GPT-4 + DALL-E 3\n\n"
         "Comandos disponibles:\n"
         "• `/ask` - Hacer una pregunta o analizar imagen\n"
+        "• `/imagen` - Generar imágenes con IA\n"
         "• `/nueva` - Empezar nueva conversación\n"
         "• `/perfil` - Ver tu información\n"
         "• `/help` - Ver esta ayuda\n\n"
         "**Ejemplos:**\n"
         "`/ask ¿Cuál es la capital de Francia?`\n"
         "`/ask` + enviar imagen\n"
+        "`/imagen un gato astronauta en el espacio`\n"
         "Responder a un mensaje con `/ask explica esto`"
     )
     
@@ -216,25 +240,33 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "**¿Qué puedo hacer?**\n"
         "• Responder preguntas sobre cualquier tema\n"
         "• Analizar y describir imágenes que me envíes\n"
+        "• Generar imágenes artísticas con IA\n"
         "• Ayudarte con programación, escritura, matemáticas\n"
         "• Mantener una conversación natural\n"
         "• Recordar tu nombre en nuestras conversaciones\n\n"
         "**Comandos:**\n"
         "• `/start` - Mensaje de bienvenida\n"
         "• `/ask` - Hacer una pregunta o analizar imagen\n"
+        "• `/imagen` - Generar imágenes con DALL-E 3\n"
         "• `/nueva` - Empezar conversación nueva\n"
         "• `/perfil` - Ver tu información de usuario\n"
         "• `/help` - Esta ayuda\n\n"
         "**Cómo usar:**\n"
         "• `/ask tu pregunta aquí` - Para chatear\n"
         "• `/ask` + enviar imagen - Para analizar fotos\n"
+        "• `/imagen tu descripción` - Para generar imágenes\n"
         "• **Responder a mensajes:** Usa `/ask` respondiendo a cualquier mensaje para darle contexto\n"
         "• **Ejemplos:**\n"
         "  - `/ask ¿Qué es la inteligencia artificial?`\n"
         "  - `/ask` + imagen para descripción\n"
+        "  - `/imagen un paisaje de montañas nevadas`\n"
+        "  - `/imagen robot futurista en ciudad cyberpunk`\n"
         "  - Responder a un mensaje con `/ask explica esto mejor`\n\n"
-        "🧠 **Soy Cummersin, powered by:** OpenAI GPT-4 con visión\n"
-        "💡 **Tip:** Puedo entender el contexto cuando respondes a mensajes anteriores"
+        "🧠 **Soy Cummersin, powered by:** OpenAI GPT-4 con visión + DALL-E 3\n"
+        "💡 **Tips:**\n"
+        "• Puedo entender el contexto cuando respondes a mensajes anteriores\n"
+        "• Para mejores imágenes, sé específico en tus descripciones\n"
+        "• Puedo analizar cualquier imagen que me envíes"
     )
     await update.message.reply_text(help_message)
 
@@ -284,6 +316,117 @@ async def new_conversation(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Soy **Cummersin** y he borrado nuestro historial anterior.\n"
         "Usa `/ask tu pregunta` para empezar a chatear."
     )
+
+async def imagen_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Comando para generar imágenes con DALL-E"""
+    if not update.message:
+        return
+        
+    user_info = get_user_info(update.effective_user)
+    
+    # Obtener el prompt después del comando /imagen
+    message_text = update.message.text or ""
+    
+    # Si el mensaje es SOLO "/imagen" sin texto adicional
+    if message_text.strip() == "/imagen":
+        await update.message.reply_text(
+            f"🎨 **Genera imágenes con IA, {user_info['full_name']}:**\n\n"
+            "`/imagen tu descripción aquí`\n\n"
+            "**Ejemplos:**\n"
+            "`/imagen un gato astronauta en el espacio`\n"
+            "`/imagen paisaje de montañas al atardecer`\n"
+            "`/imagen robot futurista en una ciudad cyberpunk`\n\n"
+            "💡 **Tip:** Sé específico en tu descripción para mejores resultados"
+        )
+        return
+    
+    # Si tiene texto después de /imagen
+    if message_text.startswith("/imagen "):
+        prompt = message_text[8:].strip()  # Remover "/imagen " del inicio
+        
+        if not prompt:
+            await update.message.reply_text(
+                f"🎨 **Escribe tu descripción después del comando, {user_info['full_name']}:**\n\n"
+                "`/imagen tu descripción aquí`\n\n"
+                "**Ejemplo:** `/imagen un paisaje de montañas nevadas`"
+            )
+            return
+        
+        # Validar longitud del prompt
+        if len(prompt) < 10:
+            await update.message.reply_text(
+                f"📝 **Descripción muy corta, {user_info['full_name']}**\n\n"
+                "Por favor, proporciona una descripción más detallada de la imagen que quieres generar.\n\n"
+                "**Ejemplo:** `/imagen un bosque mágico con luces brillantes`"
+            )
+            return
+        
+        # Log de la solicitud del usuario
+        logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) solicita imagen: {prompt}")
+        
+        try:
+            # Mostrar que está generando
+            await update.message.chat.send_action("upload_photo")
+            status_message = await update.message.reply_text(
+                f"🎨 **Generando imagen, {user_info['full_name']}...**\n\n"
+                f"📝 **Descripción:** {prompt}\n\n"
+                "⏳ Esto puede tomar unos segundos..."
+            )
+            
+            # Generar imagen
+            image_url = await generate_image(prompt, user_info)
+            
+            if image_url:
+                # Enviar la imagen generada
+                await update.message.reply_photo(
+                    photo=image_url,
+                    caption=f"🖼️ **Imagen generada por Cummersin**\n\n"
+                           f"👤 **Solicitada por:** {user_info['full_name']}\n"
+                           f"📝 **Descripción:** {prompt}\n"
+                           f"🤖 **Generada con:** DALL-E 3"
+                )
+                
+                # Eliminar mensaje de estado
+                try:
+                    await status_message.delete()
+                except:
+                    pass
+                    
+                # Agregar a la conversación
+                await add_message_to_conversation(
+                    user_info['id'], 
+                    "user", 
+                    f"[Usuario: {user_info['full_name']}] Solicitó generar imagen: {prompt}"
+                )
+                await add_message_to_conversation(
+                    user_info['id'], 
+                    "assistant", 
+                    f"He generado una imagen basada en tu descripción: '{prompt}'. La imagen ha sido creada usando DALL-E 3."
+                )
+                
+            else:
+                await status_message.edit_text(
+                    "❌ **Error al generar la imagen**\n\n"
+                    "Hubo un problema con el servicio de generación de imágenes. "
+                    "Por favor, inténtalo de nuevo en unos momentos.\n\n"
+                    "💡 **Sugerencia:** Asegúrate de que tu descripción no contenga contenido inapropiado."
+                )
+                
+        except Exception as e:
+            logger.error(f"Error manejando comando imagen: {e}")
+            await update.message.reply_text(
+                "❌ **Error temporal al generar la imagen**\n\n"
+                "Por favor, inténtalo de nuevo."
+            )
+    else:
+        # Comando /imagen malformado
+        await update.message.reply_text(
+            f"🎨 **Uso correcto del comando, {user_info['full_name']}:**\n\n"
+            "`/imagen tu descripción aquí`\n\n"
+            "**Ejemplos:**\n"
+            "`/imagen un gato astronauta en el espacio`\n"
+            "`/imagen paisaje de montañas al atardecer`"
+        )
 
 async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Manejar comando /ask para chatear con el bot"""
@@ -523,6 +666,7 @@ def main():
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("nueva", new_conversation))
     app.add_handler(CommandHandler("ask", ask_command))
+    app.add_handler(CommandHandler("imagen", imagen_command))
     app.add_handler(CommandHandler("perfil", profile_command))
     
     # Manejador específico para fotos con comando /ask en el caption
