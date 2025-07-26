@@ -62,8 +62,8 @@ async def get_user_conversation(user_id):
         user_conversations[user_id] = []
     
     # Mantener solo los últimos 20 mensajes para no exceder límites
-    if len(user_conversations[user_id]) > 20:
-        user_conversations[user_id] = user_conversations[user_id][-20:]
+    if len(user_conversations[user_id]) > 200:
+        user_conversations[user_id] = user_conversations[user_id][-200:]
     
     return user_conversations[user_id]
 
@@ -108,14 +108,16 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     welcome_message = (
         f"¡Hola {user_info['full_name']}! 👋 Soy tu asistente de IA personal\n\n"
         "💬 Usa `/ask tu pregunta` para chatear conmigo\n"
-        "🖼️ Envía fotos y te diré qué veo en ellas\n"
+        "🖼️ Usa `/ask` + imagen para análisis de fotos\n"
         "🧠 Powered by OpenAI GPT-4\n\n"
         "Comandos disponibles:\n"
-        "• `/ask` - Hacer una pregunta\n"
+        "• `/ask` - Hacer una pregunta o analizar imagen\n"
         "• `/nueva` - Empezar nueva conversación\n"
         "• `/perfil` - Ver tu información\n"
         "• `/help` - Ver esta ayuda\n\n"
-        "**Ejemplo:** `/ask ¿Cuál es la capital de Francia?`"
+        "**Ejemplos:**\n"
+        "`/ask ¿Cuál es la capital de Francia?`\n"
+        "`/ask` + enviar imagen"
     )
     
     # Log de información del usuario
@@ -137,14 +139,16 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• Recordar tu nombre en nuestras conversaciones\n\n"
         "**Comandos:**\n"
         "• `/start` - Mensaje de bienvenida\n"
-        "• `/ask` - Hacer una pregunta al bot\n"
+        "• `/ask` - Hacer una pregunta o analizar imagen\n"
         "• `/nueva` - Empezar conversación nueva\n"
         "• `/perfil` - Ver tu información de usuario\n"
         "• `/help` - Esta ayuda\n\n"
         "**Cómo usar:**\n"
         "• `/ask tu pregunta aquí` - Para chatear\n"
-        "• Envía una foto para que la analice\n"
-        "• **Ejemplo:** `/ask ¿Qué es la inteligencia artificial?`\n\n"
+        "• `/ask` + enviar imagen - Para analizar fotos\n"
+        "• **Ejemplos:**\n"
+        "  - `/ask ¿Qué es la inteligencia artificial?`\n"
+        "  - `/ask` + imagen para descripción\n\n"
         "🧠 **Powered by:** OpenAI GPT-4 con visión"
     )
     await update.message.reply_text(help_message)
@@ -189,6 +193,14 @@ async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     user_info = get_user_info(update.effective_user)
     
+    # Verificar si el mensaje tiene una imagen
+    has_photo = bool(update.message.photo)
+    
+    if has_photo:
+        # Procesar imagen con comando /ask
+        await process_ask_with_image(update, context, user_info)
+        return
+    
     # Obtener el mensaje después del comando /ask
     message_text = update.message.text
     if message_text.startswith("/ask "):
@@ -196,16 +208,19 @@ async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         await update.message.reply_text(
             f"💬 **Uso correcto del comando, {user_info['full_name']}:**\n\n"
-            "`/ask tu pregunta aquí`\n\n"
-            "**Ejemplo:**\n"
-            "`/ask ¿Cuál es la capital de Francia?`"
+            "`/ask tu pregunta aquí`\n"
+            "O envía `/ask` con una imagen\n\n"
+            "**Ejemplos:**\n"
+            "`/ask ¿Cuál es la capital de Francia?`\n"
+            "`/ask` + imagen para analizarla"
         )
         return
     
     if not user_message:
         await update.message.reply_text(
             f"💬 **Escribe tu pregunta después del comando, {user_info['full_name']}:**\n\n"
-            "`/ask tu pregunta aquí`"
+            "`/ask tu pregunta aquí`\n"
+            "O envía `/ask` con una imagen"
         )
         return
     
@@ -241,12 +256,11 @@ async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "❌ Error temporal. Por favor, inténtalo de nuevo."
         )
 
-async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Manejar imágenes"""
+async def process_ask_with_image(update: Update, context: ContextTypes.DEFAULT_TYPE, user_info):
+    """Procesar comando /ask con imagen"""
     user_id = update.effective_user.id
-    user_info = get_user_info(update.effective_user)
     
-    logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) envió una imagen")
+    logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) envió una imagen con /ask")
     
     try:
         # Mostrar que está procesando
@@ -305,6 +319,19 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(
             "❌ Error al procesar la imagen. Asegúrate de enviar una imagen válida."
         )
+
+async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Manejar imágenes - requiere comando /ask"""
+    user_info = get_user_info(update.effective_user)
+    
+    # Informar al usuario que debe usar el comando /ask
+    await update.message.reply_text(
+        f"�️ **Hola {user_info['full_name']}**, para analizar imágenes usa:\n\n"
+        "`/ask` + envía la imagen\n\n"
+        "O puedes escribir:\n"
+        "`/ask describe esta imagen` y luego enviar la foto\n\n"
+        "� **Tip:** Puedes agregar una descripción a la imagen antes de enviarla para hacer preguntas específicas."
+    )
 
 def main():
     """Función principal"""
