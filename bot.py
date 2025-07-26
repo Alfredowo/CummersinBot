@@ -35,6 +35,27 @@ logger.info("✅ Cliente OpenAI inicializado correctamente")
 # Almacenar conversaciones por usuario
 user_conversations = {}
 
+def get_user_info(user):
+    """Obtener información completa del usuario"""
+    user_info = {
+        'id': user.id,
+        'first_name': user.first_name or '',
+        'last_name': user.last_name or '',
+        'username': user.username or '',
+        'full_name': ''
+    }
+    
+    # Crear nombre completo
+    name_parts = []
+    if user_info['first_name']:
+        name_parts.append(user_info['first_name'])
+    if user_info['last_name']:
+        name_parts.append(user_info['last_name'])
+    
+    user_info['full_name'] = ' '.join(name_parts) if name_parts else f"Usuario {user.id}"
+    
+    return user_info
+
 async def get_user_conversation(user_id):
     """Obtener la conversación del usuario, máximo 20 mensajes"""
     if user_id not in user_conversations:
@@ -82,32 +103,43 @@ async def chat_with_openai(conversation):
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Comando de inicio"""
+    user_info = get_user_info(update.effective_user)
+    
     welcome_message = (
-        "¡Hola! 👋 Soy tu asistente de IA personal\n\n"
+        f"¡Hola {user_info['full_name']}! 👋 Soy tu asistente de IA personal\n\n"
         "💬 Usa `/ask tu pregunta` para chatear conmigo\n"
         "🖼️ Envía fotos y te diré qué veo en ellas\n"
         "🧠 Powered by OpenAI GPT-4\n\n"
         "Comandos disponibles:\n"
         "• `/ask` - Hacer una pregunta\n"
         "• `/nueva` - Empezar nueva conversación\n"
+        "• `/perfil` - Ver tu información\n"
         "• `/help` - Ver esta ayuda\n\n"
         "**Ejemplo:** `/ask ¿Cuál es la capital de Francia?`"
     )
+    
+    # Log de información del usuario
+    logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}, @{user_info['username']}) inició el bot")
+    
     await update.message.reply_text(welcome_message)
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Comando de ayuda"""
+    user_info = get_user_info(update.effective_user)
+    
     help_message = (
-        "🤖 **Asistente de IA - Ayuda**\n\n"
+        f"🤖 **Asistente de IA - Ayuda para {user_info['full_name']}**\n\n"
         "**¿Qué puedo hacer?**\n"
         "• Responder preguntas sobre cualquier tema\n"
         "• Analizar y describir imágenes que me envíes\n"
         "• Ayudarte con programación, escritura, matemáticas\n"
-        "• Mantener una conversación natural\n\n"
+        "• Mantener una conversación natural\n"
+        "• Recordar tu nombre en nuestras conversaciones\n\n"
         "**Comandos:**\n"
         "• `/start` - Mensaje de bienvenida\n"
         "• `/ask` - Hacer una pregunta al bot\n"
         "• `/nueva` - Empezar conversación nueva\n"
+        "• `/perfil` - Ver tu información de usuario\n"
         "• `/help` - Esta ayuda\n\n"
         "**Cómo usar:**\n"
         "• `/ask tu pregunta aquí` - Para chatear\n"
@@ -117,12 +149,37 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
     await update.message.reply_text(help_message)
 
+async def profile_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Mostrar información del perfil del usuario"""
+    user_info = get_user_info(update.effective_user)
+    
+    profile_message = (
+        f"👤 **Tu información de perfil:**\n\n"
+        f"**Nombre:** {user_info['full_name']}\n"
+        f"**ID de usuario:** `{user_info['id']}`\n"
+    )
+    
+    if user_info['username']:
+        profile_message += f"**Username:** @{user_info['username']}\n"
+    
+    # Contar mensajes en la conversación actual
+    conversation_count = len(await get_user_conversation(user_info['id']))
+    profile_message += f"**Mensajes en conversación actual:** {conversation_count}\n\n"
+    profile_message += "ℹ️ El bot puede usar tu nombre para personalizar las respuestas."
+    
+    await update.message.reply_text(profile_message)
+
 async def new_conversation(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Empezar nueva conversación"""
     user_id = update.effective_user.id
+    user_info = get_user_info(update.effective_user)
+    
     user_conversations[user_id] = []
+    
+    logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) inició nueva conversación")
+    
     await update.message.reply_text(
-        "🔄 **Nueva conversación iniciada**\n\n"
+        f"🔄 **Nueva conversación iniciada, {user_info['full_name']}**\n\n"
         "He borrado nuestro historial anterior.\n"
         "Usa `/ask tu pregunta` para empezar a chatear."
     )
@@ -130,6 +187,7 @@ async def new_conversation(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Manejar comando /ask para chatear con el bot"""
     user_id = update.effective_user.id
+    user_info = get_user_info(update.effective_user)
     
     # Obtener el mensaje después del comando /ask
     message_text = update.message.text
@@ -137,7 +195,7 @@ async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         user_message = message_text[5:].strip()  # Remover "/ask " del inicio
     else:
         await update.message.reply_text(
-            "💬 **Uso correcto del comando:**\n\n"
+            f"💬 **Uso correcto del comando, {user_info['full_name']}:**\n\n"
             "`/ask tu pregunta aquí`\n\n"
             "**Ejemplo:**\n"
             "`/ask ¿Cuál es la capital de Francia?`"
@@ -146,13 +204,17 @@ async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     if not user_message:
         await update.message.reply_text(
-            "💬 **Escribe tu pregunta después del comando:**\n\n"
+            f"💬 **Escribe tu pregunta después del comando, {user_info['full_name']}:**\n\n"
             "`/ask tu pregunta aquí`"
         )
         return
     
-    # Agregar mensaje del usuario a la conversación
-    await add_message_to_conversation(user_id, "user", user_message)
+    # Log de la pregunta del usuario
+    logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) preguntó: {user_message}")
+    
+    # Agregar mensaje del usuario a la conversación con contexto del nombre
+    user_message_with_context = f"[Usuario: {user_info['full_name']}] {user_message}"
+    await add_message_to_conversation(user_id, "user", user_message_with_context)
     
     # Obtener conversación completa
     conversation = await get_user_conversation(user_id)
@@ -182,11 +244,14 @@ async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Manejar imágenes"""
     user_id = update.effective_user.id
+    user_info = get_user_info(update.effective_user)
+    
+    logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) envió una imagen")
     
     try:
         # Mostrar que está procesando
         await update.message.chat.send_action("typing")
-        await update.message.reply_text("🔍 Analizando la imagen...")
+        await update.message.reply_text(f"🔍 Analizando la imagen, {user_info['full_name']}...")
         
         # Obtener la imagen en mejor calidad
         photo = update.message.photo[-1]  # La última es la de mejor calidad
@@ -206,7 +271,7 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         message_content = [
             {
                 "type": "text",
-                "text": caption
+                "text": f"[Usuario: {user_info['full_name']}] {caption}"
             },
             {
                 "type": "image_url",
@@ -217,7 +282,7 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ]
         
         # Agregar a conversación
-        await add_message_to_conversation(user_id, "user", f"[Imagen enviada] {caption}")
+        await add_message_to_conversation(user_id, "user", f"[Usuario: {user_info['full_name']}] [Imagen enviada] {caption}")
         
         # Obtener conversación y agregar imagen al último mensaje
         conversation = await get_user_conversation(user_id)
@@ -236,7 +301,7 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             
     except Exception as e:
-        logger.error(f"Error procesando imagen: {e}")
+        logger.error(f"Error procesando imagen del usuario {user_info['full_name']}: {e}")
         await update.message.reply_text(
             "❌ Error al procesar la imagen. Asegúrate de enviar una imagen válida."
         )
@@ -250,6 +315,7 @@ def main():
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("nueva", new_conversation))
     app.add_handler(CommandHandler("ask", ask_command))
+    app.add_handler(CommandHandler("perfil", profile_command))
     
     # Manejadores de mensajes
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
