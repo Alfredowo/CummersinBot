@@ -747,11 +747,8 @@ def main():
     app.add_handler(CommandHandler("imagen", imagen_command))
     app.add_handler(CommandHandler("perfil", profile_command))
     
-    # Manejador específico para fotos con comando /ask en el caption (prioridad alta)
-    app.add_handler(MessageHandler(filters.PHOTO & filters.CAPTION & filters.Regex(r'^/ask'), ask_command))
-    
-    # Manejador para todas las imágenes (análisis automático)
-    app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
+    # Manejador para imágenes
+    # app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     
     logger.info("🚀 Bot Cummersin iniciado")
     print("Bot Cummersin ejecutandose...")
