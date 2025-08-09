@@ -200,6 +200,40 @@ async def generate_image(prompt, user_info):
         logger.error(f"Error generando imagen: {e}")
         return None
 
+async def edit_image(image_data, prompt, user_info):
+    """Editar imagen usando DALL-E"""
+    try:
+        logger.info(f"Editando imagen para {user_info['full_name']} con prompt: '{prompt[:100]}...'")
+        
+        # Convertir base64 a bytes para DALL-E
+        import base64
+        from io import BytesIO
+        
+        # Extraer solo los datos base64 (sin el prefijo data:image/jpeg;base64,)
+        if image_data.startswith('data:image/'):
+            image_data = image_data.split(',')[1]
+        
+        image_bytes = base64.b64decode(image_data)
+        
+        # Crear un objeto BytesIO para enviar a OpenAI
+        image_file = BytesIO(image_bytes)
+        image_file.name = "image.png"
+        
+        response = client.images.edit(
+            image=image_file,
+            prompt=prompt,
+            n=1,
+            size="1024x1024"
+        )
+        
+        edited_image_url = response.data[0].url
+        logger.info(f"Imagen editada exitosamente para {user_info['full_name']}")
+        return edited_image_url
+        
+    except Exception as e:
+        logger.error(f"Error editando imagen: {e}")
+        return None
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Comando de inicio"""
     if not update.message:
@@ -212,11 +246,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "💬 Usa `/ask tu pregunta` para chatear conmigo\n"
         "🖼️ Envía cualquier imagen y la analizaré automáticamente\n"
         "🎨 Usa `/imagen descripción` para generar imágenes\n"
+        "✏️ Usa `/edit cambios` con una imagen para editarla\n"
         "🔗 Usa `/ask` respondiendo a mensajes para darles contexto\n"
         "🧠 Powered by OpenAI GPT-4 + DALL-E 3\n\n"
         "Comandos disponibles:\n"
         "• `/ask` - Hacer una pregunta o analizar imagen\n"
         "• `/imagen` - Generar imágenes con IA\n"
+        "• `/edit` - Editar imágenes con IA\n"
         "• `/nueva` - Empezar nueva conversación\n"
         "• `/perfil` - Ver tu información\n"
         "• `/help` - Ver esta ayuda\n\n"
@@ -224,6 +260,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "`/ask ¿Cuál es la capital de Francia?`\n"
         "Enviar cualquier imagen (análisis automático)\n"
         "`/imagen un gato astronauta en el espacio`\n"
+        "`/edit estilo ghibli` (con imagen adjunta)\n"
         "Responder a un mensaje con `/ask explica esto`"
     )
     
@@ -245,6 +282,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• Responder preguntas sobre cualquier tema\n"
         "• Analizar y describir imágenes automáticamente\n"
         "• Generar imágenes artísticas con IA\n"
+        "• Editar y transformar imágenes con IA\n"
         "• Ayudarte con programación, escritura, matemáticas\n"
         "• Mantener una conversación natural\n"
         "• Recordar tu nombre en nuestras conversaciones\n\n"
@@ -252,6 +290,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/start` - Mensaje de bienvenida\n"
         "• `/ask` - Hacer una pregunta\n"
         "• `/imagen` - Generar imágenes con DALL-E 3\n"
+        "• `/edit` - Editar imágenes con DALL-E\n"
         "• `/nueva` - Empezar conversación nueva\n"
         "• `/perfil` - Ver tu información de usuario\n"
         "• `/help` - Esta ayuda\n\n"
@@ -259,18 +298,22 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/ask tu pregunta aquí` - Para chatear\n"
         "• **Envía cualquier imagen** - Análisis automático\n"
         "• `/imagen tu descripción` - Para generar imágenes\n"
+        "• `/edit cambios` + imagen - Para editar imágenes\n"
         "• **Responder a mensajes:** Usa `/ask` respondiendo a cualquier mensaje para darle contexto\n"
         "• **Ejemplos:**\n"
         "  - `/ask ¿Qué es la inteligencia artificial?`\n"
         "  - Enviar una foto (la analizaré automáticamente)\n"
         "  - `/imagen un paisaje de montañas nevadas`\n"
         "  - `/imagen robot futurista en ciudad cyberpunk`\n"
+        "  - Enviar foto + `/edit estilo anime`\n"
+        "  - Enviar foto + `/edit convertir a pintura al óleo`\n"
         "  - Responder a un mensaje con `/ask explica esto mejor`\n\n"
         "🧠 **Soy Cummersin, powered by:** OpenAI GPT-4 con visión + DALL-E 3\n"
         "💡 **Tips:**\n"
         "• Puedo entender el contexto cuando respondes a mensajes anteriores\n"
         "• Para mejores imágenes, sé específico en tus descripciones\n"
         "• Solo envía cualquier imagen y la analizaré automáticamente\n"
+        "• Para editar imágenes, envía la foto con `/edit` y describe los cambios\n"
         "• Puedes agregar una descripción a las imágenes para preguntas específicas"
     )
     await update.message.reply_text(help_message)
@@ -431,6 +474,144 @@ async def imagen_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "**Ejemplos:**\n"
             "`/imagen un gato astronauta en el espacio`\n"
             "`/imagen paisaje de montañas al atardecer`"
+        )
+
+async def edit_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Comando para editar imágenes con DALL-E"""
+    if not update.message:
+        return
+        
+    user_info = get_user_info(update.effective_user)
+    
+    # Verificar si hay imagen adjunta
+    if not update.message.photo:
+        await update.message.reply_text(
+            f"🎨 **Para editar una imagen, {user_info['full_name']}:**\n\n"
+            "Envía una imagen con el comando `/edit tu descripción`\n\n"
+            "**Ejemplos:**\n"
+            "• Envía una foto con caption: `/edit estilo anime`\n"
+            "• Envía una foto con caption: `/edit convertir a pintura al óleo`\n"
+            "• Envía una foto con caption: `/edit estilo ghibli`\n"
+            "• Envía una foto con caption: `/edit hacer que se vea futurista`\n\n"
+            "💡 **Tip:** Sé específico sobre qué cambios quieres hacer"
+        )
+        return
+    
+    # Obtener el prompt de edición
+    caption = update.message.caption or ""
+    
+    # Si no hay caption o es solo "/edit"
+    if not caption or caption.strip() == "/edit":
+        await update.message.reply_text(
+            f"📝 **Agrega una descripción, {user_info['full_name']}:**\n\n"
+            "Envía la imagen con caption: `/edit tu descripción`\n\n"
+            "**Ejemplos:**\n"
+            "`/edit estilo anime`\n"
+            "`/edit convertir a pintura`\n"
+            "`/edit agregar elementos futuristas`"
+        )
+        return
+    
+    # Extraer el prompt después de /edit
+    if caption.startswith("/edit "):
+        edit_prompt = caption[6:].strip()
+        if not edit_prompt:
+            await update.message.reply_text(
+                f"📝 **Escribe qué cambios quieres hacer, {user_info['full_name']}:**\n\n"
+                "`/edit tu descripción aquí`\n\n"
+                "**Ejemplo:** `/edit estilo ghibli`"
+            )
+            return
+    else:
+        await update.message.reply_text(
+            f"🎨 **Uso correcto del comando, {user_info['full_name']}:**\n\n"
+            "Envía la imagen con: `/edit tu descripción`\n\n"
+            "**Ejemplos:**\n"
+            "`/edit estilo anime`\n"
+            "`/edit convertir a acuarela`"
+        )
+        return
+    
+    # Validar longitud del prompt
+    if len(edit_prompt) < 5:
+        await update.message.reply_text(
+            f"📝 **Descripción muy corta, {user_info['full_name']}**\n\n"
+            "Por favor, sé más específico sobre qué cambios quieres hacer.\n\n"
+            "**Ejemplo:** `/edit convertir a estilo de anime con colores vibrantes`"
+        )
+        return
+    
+    # Log de la solicitud
+    logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) solicita editar imagen: {edit_prompt}")
+    
+    try:
+        # Mostrar que está procesando
+        await update.message.chat.send_action("upload_photo")
+        status_message = await update.message.reply_text(
+            f"🎨 **Editando imagen, {user_info['full_name']}...**\n\n"
+            f"📝 **Cambios:** {edit_prompt}\n\n"
+            "⏳ Esto puede tomar unos segundos..."
+        )
+        
+        # Procesar la imagen original
+        photo = update.message.photo[-1]  # La de mejor calidad
+        photo_file = await context.bot.get_file(photo.file_id)
+        image_data = await process_image(photo_file)
+        
+        if not image_data:
+            await status_message.edit_text(
+                "❌ **Error al procesar la imagen original**\n\n"
+                "Por favor, envía una imagen válida."
+            )
+            return
+        
+        # Editar la imagen
+        edited_image_url = await edit_image(image_data, edit_prompt, user_info)
+        
+        if edited_image_url:
+            # Enviar la imagen editada
+            await update.message.reply_photo(
+                photo=edited_image_url,
+                caption=f"🎨 **Imagen editada por Cummersin**\n\n"
+                       f"👤 **Editada por:** {user_info['full_name']}\n"
+                       f"📝 **Cambios aplicados:** {edit_prompt}\n"
+                       f"🤖 **Editada con:** DALL-E 2"
+            )
+            
+            # Eliminar mensaje de estado
+            try:
+                await status_message.delete()
+            except:
+                pass
+                
+            # Agregar a la conversación
+            await add_message_to_conversation(
+                user_info['id'], 
+                "user", 
+                f"[Usuario: {user_info['full_name']}] Solicitó editar imagen: {edit_prompt}"
+            )
+            await add_message_to_conversation(
+                user_info['id'], 
+                "assistant", 
+                f"He editado tu imagen aplicando los siguientes cambios: '{edit_prompt}'. La edición fue realizada usando DALL-E."
+            )
+            
+        else:
+            await status_message.edit_text(
+                "❌ **Error al editar la imagen**\n\n"
+                "Hubo un problema con el servicio de edición de imágenes. "
+                "Esto puede ocurrir si:\n"
+                "• La imagen tiene un formato no compatible\n"
+                "• La descripción contiene contenido inapropiado\n"
+                "• El servicio está temporalmente no disponible\n\n"
+                "💡 **Sugerencia:** Intenta con una imagen diferente o una descripción más simple."
+            )
+            
+    except Exception as e:
+        logger.error(f"Error manejando comando edit: {e}")
+        await update.message.reply_text(
+            "❌ **Error temporal al editar la imagen**\n\n"
+            "Por favor, inténtalo de nuevo."
         )
 
 async def ask_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -745,7 +926,11 @@ def main():
     app.add_handler(CommandHandler("nueva", new_conversation))
     app.add_handler(CommandHandler("ask", ask_command))
     app.add_handler(CommandHandler("imagen", imagen_command))
+    app.add_handler(CommandHandler("edit", edit_command))
     app.add_handler(CommandHandler("perfil", profile_command))
+    
+    # Manejador específico para fotos con comando /edit en el caption
+    app.add_handler(MessageHandler(filters.PHOTO & filters.CAPTION & filters.Regex(r'^/edit'), edit_command))
     
     # Manejador para imágenes
     # app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
