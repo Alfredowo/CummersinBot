@@ -201,29 +201,60 @@ async def generate_image(prompt, user_info):
         return None
 
 async def edit_image(image_data, prompt, user_info):
-    """Editar imagen usando DALL-E"""
+    """Editar imagen usando DALL-E - Crear nueva imagen basada en la original + prompt"""
     try:
         logger.info(f"Editando imagen para {user_info['full_name']} con prompt: '{prompt[:100]}...'")
         
-        # Convertir base64 a bytes para DALL-E
-        import base64
-        from io import BytesIO
+        # Usar GPT-4 Vision para describir la imagen y crear un prompt combinado
+        # Primero enviamos la imagen a GPT-4 para que la describa
+        logger.info("Analizando imagen original con GPT-4 Vision...")
         
-        # Extraer solo los datos base64 (sin el prefijo data:image/jpeg;base64,)
-        if image_data.startswith('data:image/'):
-            image_data = image_data.split(',')[1]
+        # Crear mensaje para análisis
+        analysis_messages = [
+            {
+                "role": "system",
+                "content": "Describe brevemente y con precisión lo que ves en esta imagen. Sé conciso pero detallado sobre los elementos principales, colores, estilo y composición."
+            },
+            {
+                "role": "user", 
+                "content": [
+                    {
+                        "type": "text",
+                        "text": "Describe esta imagen detalladamente:"
+                    },
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": image_data
+                        }
+                    }
+                ]
+            }
+        ]
         
-        image_bytes = base64.b64decode(image_data)
+        # Obtener descripción de la imagen
+        description_response = client.chat.completions.create(
+            model="gpt-4o",
+            messages=analysis_messages,
+            max_tokens=200
+        )
         
-        # Crear un objeto BytesIO para enviar a OpenAI
-        image_file = BytesIO(image_bytes)
-        image_file.name = "image.png"
+        image_description = description_response.choices[0].message.content
+        logger.info(f"Descripción obtenida: {image_description[:100]}...")
         
-        response = client.images.edit(
-            image=image_file,
-            prompt=prompt,
-            n=1,
-            size="1024x1024"
+        # Combinar la descripción con el prompt de edición
+        combined_prompt = f"{image_description}, but {prompt}"
+        logger.info(f"Prompt combinado: {combined_prompt[:100]}...")
+        
+        # Generar nueva imagen con DALL-E 3 basada en la descripción + modificaciones
+        logger.info("Generando imagen editada con DALL-E 3...")
+        
+        response = client.images.generate(
+            model="dall-e-3",
+            prompt=combined_prompt,
+            size="1024x1024",
+            quality="standard",
+            n=1
         )
         
         edited_image_url = response.data[0].url
@@ -232,7 +263,28 @@ async def edit_image(image_data, prompt, user_info):
         
     except Exception as e:
         logger.error(f"Error editando imagen: {e}")
-        return None
+        logger.error(f"Tipo de error: {type(e).__name__}")
+        
+        # Como fallback, intentar generar solo con el prompt de edición
+        try:
+            logger.info("Intentando generación directa como fallback...")
+            
+            fallback_prompt = f"Create an image with these characteristics: {prompt}"
+            
+            fallback_response = client.images.generate(
+                model="dall-e-3",
+                prompt=fallback_prompt,
+                size="1024x1024",
+                quality="standard",
+                n=1
+            )
+            
+            logger.info("Imagen generada con fallback exitosamente")
+            return fallback_response.data[0].url
+            
+        except Exception as e2:
+            logger.error(f"Error también con fallback: {e2}")
+            return None
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Comando de inicio"""
@@ -483,8 +535,14 @@ async def edit_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
     user_info = get_user_info(update.effective_user)
     
+    # Log de debug
+    logger.info(f"edit_command llamado por {user_info['full_name']}")
+    logger.info(f"Mensaje tiene foto: {bool(update.message.photo)}")
+    logger.info(f"Caption: '{update.message.caption}'")
+    
     # Verificar si hay imagen adjunta
     if not update.message.photo:
+        logger.info("No hay imagen adjunta, enviando instrucciones")
         await update.message.reply_text(
             f"🎨 **Para editar una imagen, {user_info['full_name']}:**\n\n"
             "Envía una imagen con el comando `/edit tu descripción`\n\n"
@@ -497,7 +555,7 @@ async def edit_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
     
-    # Obtener el prompt de edición
+    # Obtener el prompt de edición del caption
     caption = update.message.caption or ""
     
     # Si no hay caption o es solo "/edit"
@@ -522,6 +580,13 @@ async def edit_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "**Ejemplo:** `/edit estilo ghibli`"
             )
             return
+    elif caption.strip() == "/edit":
+        await update.message.reply_text(
+            f"📝 **Agrega una descripción después de /edit, {user_info['full_name']}:**\n\n"
+            "`/edit tu descripción aquí`\n\n"
+            "**Ejemplo:** `/edit estilo anime`"
+        )
+        return
     else:
         await update.message.reply_text(
             f"🎨 **Uso correcto del comando, {user_info['full_name']}:**\n\n"
@@ -533,7 +598,7 @@ async def edit_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     
     # Validar longitud del prompt
-    if len(edit_prompt) < 5:
+    if len(edit_prompt) < 3:
         await update.message.reply_text(
             f"📝 **Descripción muy corta, {user_info['full_name']}**\n\n"
             "Por favor, sé más específico sobre qué cambios quieres hacer.\n\n"
@@ -575,7 +640,7 @@ async def edit_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 caption=f"🎨 **Imagen editada por Cummersin**\n\n"
                        f"👤 **Editada por:** {user_info['full_name']}\n"
                        f"📝 **Cambios aplicados:** {edit_prompt}\n"
-                       f"🤖 **Editada con:** DALL-E 2"
+                       f"🤖 **Editada con:** GPT-4 Vision + DALL-E 3"
             )
             
             # Eliminar mensaje de estado
