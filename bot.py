@@ -900,6 +900,15 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_info = get_user_info(update.effective_user)
     message_context = get_message_context(update)
     
+    # Log de debug para imágenes
+    logger.info(f"handle_photo: Usuario {user_info['full_name']} envió una imagen")
+    logger.info(f"handle_photo: Caption: '{update.message.caption}'")
+    
+    # Si la imagen tiene un comando /edit, no procesar aquí
+    if update.message.caption and update.message.caption.startswith('/edit'):
+        logger.info("handle_photo: Imagen con comando /edit detectada, omitiendo procesamiento automático")
+        return
+    
     logger.info(f"Usuario {user_info['full_name']} (ID: {user_info['id']}) envió una imagen")
     
     try:
@@ -985,7 +994,18 @@ def main():
     """Función principal"""
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
     
-    # Comandos (incluye comandos con imágenes)
+    # Función de debug para todas las fotos
+    async def log_all_photos(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if update.message and update.message.photo:
+            user_name = update.effective_user.first_name or "Usuario"
+            logger.info(f"🔍 DEBUG: Foto recibida de {user_name}")
+            logger.info(f"🔍 DEBUG: Caption: '{update.message.caption}'")
+            logger.info(f"🔍 DEBUG: Tiene caption con /edit: {bool(update.message.caption and '/edit' in update.message.caption)}")
+    
+    # Handler de debug con máxima prioridad
+    app.add_handler(MessageHandler(filters.PHOTO, log_all_photos), group=0)
+    
+    # Comandos básicos
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("nueva", new_conversation))
@@ -994,14 +1014,15 @@ def main():
     app.add_handler(CommandHandler("edit", edit_command))
     app.add_handler(CommandHandler("perfil", profile_command))
     
-    # Manejador específico para fotos con comando /edit en el caption
-    app.add_handler(MessageHandler(filters.PHOTO & filters.CAPTION & filters.Regex(r'^/edit'), edit_command))
+    # Manejadores específicos para fotos con comandos en caption (grupo 1)
+    app.add_handler(MessageHandler(filters.PHOTO & filters.CAPTION & filters.Regex(r'^/edit'), edit_command), group=1)
+    app.add_handler(MessageHandler(filters.PHOTO & filters.CAPTION & filters.Regex(r'^/ask'), ask_command), group=1)
     
-    # Manejador para imágenes
-    # app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
+    # Manejador para todas las imágenes sin comandos específicos (grupo 2, menor prioridad)
+    app.add_handler(MessageHandler(filters.PHOTO, handle_photo), group=2)
     
-    logger.info("🚀 Bot Cummersin iniciado")
-    print("Bot Cummersin ejecutandose...")
+    logger.info("🚀 Bot Cummersin iniciado con handlers de debug")
+    print("Bot Cummersin ejecutandose con logging mejorado...")
     
     app.run_polling()
 
