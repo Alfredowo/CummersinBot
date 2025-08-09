@@ -994,17 +994,6 @@ def main():
     """Función principal"""
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
     
-    # Función de debug para todas las fotos
-    async def log_all_photos(update: Update, context: ContextTypes.DEFAULT_TYPE):
-        if update.message and update.message.photo:
-            user_name = update.effective_user.first_name or "Usuario"
-            logger.info(f"🔍 DEBUG: Foto recibida de {user_name}")
-            logger.info(f"🔍 DEBUG: Caption: '{update.message.caption}'")
-            logger.info(f"🔍 DEBUG: Tiene caption con /edit: {bool(update.message.caption and '/edit' in update.message.caption)}")
-    
-    # Handler de debug con máxima prioridad
-    app.add_handler(MessageHandler(filters.PHOTO, log_all_photos), group=0)
-    
     # Comandos básicos
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", help_command))
@@ -1014,15 +1003,34 @@ def main():
     app.add_handler(CommandHandler("edit", edit_command))
     app.add_handler(CommandHandler("perfil", profile_command))
     
-    # Manejadores específicos para fotos con comandos en caption (grupo 1)
-    app.add_handler(MessageHandler(filters.PHOTO & filters.CAPTION & filters.Regex(r'^/edit'), edit_command), group=1)
-    app.add_handler(MessageHandler(filters.PHOTO & filters.CAPTION & filters.Regex(r'^/ask'), ask_command), group=1)
+    # Handler único que maneja todas las fotos y decide qué hacer
+    async def unified_photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if not update.message or not update.message.photo:
+            return
+            
+        user_name = update.effective_user.first_name or "Usuario"
+        caption = update.message.caption or ""
+        
+        # Logs de debug
+        logger.info(f"🔍 DEBUG: Foto recibida de {user_name}")
+        logger.info(f"🔍 DEBUG: Caption: '{caption}'")
+        
+        # Decidir qué hacer basado en el caption
+        if caption.startswith('/edit'):
+            logger.info(f"🔍 DEBUG: Ejecutando edit_command...")
+            await edit_command(update, context)
+        elif caption.startswith('/ask'):
+            logger.info(f"🔍 DEBUG: Ejecutando ask_command...")
+            await ask_command(update, context)
+        else:
+            logger.info(f"🔍 DEBUG: Ejecutando análisis automático...")
+            await handle_photo(update, context)
     
-    # Manejador para todas las imágenes sin comandos específicos (grupo 2, menor prioridad)
-    app.add_handler(MessageHandler(filters.PHOTO, handle_photo), group=2)
+    # Un solo handler para todas las fotos
+    app.add_handler(MessageHandler(filters.PHOTO, unified_photo_handler))
     
-    logger.info("🚀 Bot Cummersin iniciado con handlers de debug")
-    print("Bot Cummersin ejecutandose con logging mejorado...")
+    logger.info("🚀 Bot Cummersin iniciado con handler unificado")
+    print("Bot Cummersin ejecutandose con handler unificado...")
     
     app.run_polling()
 
